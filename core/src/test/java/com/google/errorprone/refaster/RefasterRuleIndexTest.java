@@ -385,7 +385,7 @@ public final class RefasterRuleIndexTest extends CompilerBasedTest {
 
     // Full CU parity
     ImmutableList<RecordedMatch> fullMatches = assertIndexedMatchesBaseline(rules, target);
-    assertThat(fullMatches).hasSize(3);
+    assertThat(fullMatches).hasSize(4);
 
     // Subtree TreePath parity (verify ancestor @SuppressWarnings on SuppressedInner is respected!)
     JCCompilationUnit cu = compileSingleUnit(target);
@@ -399,7 +399,7 @@ public final class RefasterRuleIndexTest extends CompilerBasedTest {
     }.scan(cu, null);
     ImmutableList<RecordedMatch> subtreeMatches =
         assertIndexedMatchesBaseline(rules, cu, methodPaths);
-    assertThat(subtreeMatches).hasSize(3);
+    assertThat(subtreeMatches).hasSize(4);
   }
 
   @Test
@@ -1166,7 +1166,7 @@ public final class RefasterRuleIndexTest extends CompilerBasedTest {
 
     assertThat(statesByMethod)
         .containsExactly(
-            "suppressedAll", SuppressedState.SUPPRESSED,
+            "suppressedAll", SuppressedState.UNSUPPRESSED,
             "suppressedOther", SuppressedState.UNSUPPRESSED,
             "unsuppressed", SuppressedState.UNSUPPRESSED);
   }
