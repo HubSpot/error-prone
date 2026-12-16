@@ -30,17 +30,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 
-/**
- * An injector for ErrorProne.
- *
- * <p>This implements a very simplified subset of the functionality that Guice does. Specifically,
- * it allows injecting only non-generic classes, and treats everything as a singleton within a given
- * compilation.
- */
+/// An injector for ErrorProne.
+///
+/// This implements a very simplified subset of the functionality that Guice does. Specifically, it
+/// allows injecting only non-generic classes, and treats everything as a singleton within a given
+/// compilation.
 public final class ErrorProneInjector {
   private final ClassToInstanceMap<Object> instances = MutableClassToInstanceMap.create();
 
-  /** Indicates that there was a runtime failure while providing an instance. */
+  /// Indicates that there was a runtime failure while providing an instance.
   public static final class ProvisionException extends RuntimeException {
     public ProvisionException(String message) {
       super(message);
@@ -73,13 +71,12 @@ public final class ErrorProneInjector {
     path.add(clazz);
     Constructor<T> constructor =
         findConstructor(clazz)
-            .orElseThrow(
-                () ->
-                    new ProvisionException(
-                        "Failed to find an injectable constructor for "
-                            + clazz.getCanonicalName()
-                            + " requested by "
-                            + printPath(path)));
+            .orElseThrow(() ->
+                new ProvisionException(
+                    "Failed to find an injectable constructor for "
+                        + clazz.getCanonicalName()
+                        + " requested by "
+                        + printPath(path)));
 
     constructor.setAccessible(true);
 
@@ -101,14 +98,13 @@ public final class ErrorProneInjector {
             c ->
                 stream(c.getAnnotations())
                     .anyMatch(a -> a.annotationType().getSimpleName().equals("Inject")))
-        .or(
-            () ->
-                findConstructorMatching(
-                    clazz,
-                    c ->
-                        c.getParameters().length != 0
-                            && stream(c.getParameters())
-                                .allMatch(p -> p.getType().equals(ErrorProneFlags.class))))
+        .or(() ->
+            findConstructorMatching(
+                clazz,
+                c ->
+                    c.getParameters().length != 0
+                        && stream(c.getParameters())
+                            .allMatch(p -> p.getType().equals(ErrorProneFlags.class))))
         .or(() -> findConstructorMatching(clazz, c -> c.getParameters().length == 0));
   }
 

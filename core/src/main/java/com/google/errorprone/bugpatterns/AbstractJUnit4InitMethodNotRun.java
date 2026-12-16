@@ -16,6 +16,7 @@
 
 package com.google.errorprone.bugpatterns;
 
+import static com.google.errorprone.matchers.JUnitMatchers.JUNIT4_TEST_ANNOTATION;
 import static com.google.errorprone.matchers.JUnitMatchers.isJUnit4TestClass;
 import static com.google.errorprone.matchers.Matchers.allOf;
 import static com.google.errorprone.matchers.Matchers.enclosingClass;
@@ -23,6 +24,7 @@ import static com.google.errorprone.matchers.Matchers.hasAnnotation;
 import static com.google.errorprone.matchers.Matchers.hasAnnotationOnAnyOverriddenMethod;
 import static com.google.errorprone.matchers.Matchers.not;
 
+import com.google.errorprone.ClassName;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker.MethodTreeMatcher;
 import com.google.errorprone.fixes.SuggestedFix;
@@ -34,60 +36,47 @@ import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
 import com.sun.tools.javac.code.Symbol;
-import java.io.Serializable;
 import java.util.List;
 import javax.lang.model.element.Modifier;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Base class for JUnit4SetUp/TearDown not run. This will take care of the nitty-gritty about
- * replacing @After with @Before, adding @Before on unannotated methods, making them public if
- * necessary, fixing the imports of other @Before, etc.
- *
- * @author glorioso@google.com
- */
+/// Base class for JUnit4SetUp/TearDown not run. This will take care of the nitty-gritty about
+/// replacing @After with @Before, adding @Before on unannotated methods, making them public if
+/// necessary, fixing the imports of other @Before, etc.
+///
+/// @author glorioso@google.com
 abstract class AbstractJUnit4InitMethodNotRun extends BugChecker implements MethodTreeMatcher {
 
-  private static final String JUNIT_TEST = "org.junit.Test";
-
-  /**
-   * Returns a matcher that selects which methods this matcher applies to (e.g. public void setUp()
-   * without @Before/@BeforeClass annotation)
-   */
+  /// Returns a matcher that selects which methods this matcher applies to (e.g. public void setUp()
+  /// without @Before/@BeforeClass annotation)
   protected abstract Matcher<MethodTree> methodMatcher();
 
-  /**
-   * Returns the fully qualified class name of the annotation this bugpattern should apply to
-   * matched methods.
-   *
-   * <p>If another annotation is on the method that has the same name, the import will be replaced
-   * with the appropriate one (e.g.: com.example.Before becomes org.junit.Before)
-   */
-  protected abstract String correctAnnotation();
+  /// Returns the fully qualified class name of the annotation this bugpattern should apply to
+  /// matched methods.
+  ///
+  /// If another annotation is on the method that has the same name, the import will be replaced
+  /// with the appropriate one (e.g.: com.example.Before becomes org.junit.Before)
+  protected abstract ClassName correctAnnotation();
 
-  /**
-   * Returns a collection of 'before-and-after' pairs of annotations that should be replaced on
-   * these methods.
-   *
-   * <p>If this method matcher finds a method annotated with {@link
-   * AnnotationReplacements#badAnnotation}, instead of applying {@link #correctAnnotation()},
-   * instead replace it with {@link AnnotationReplacements#goodAnnotation}
-   */
+  /// Returns a collection of 'before-and-after' pairs of annotations that should be replaced on
+  /// these methods.
+  ///
+  /// If this method matcher finds a method annotated with [AnnotationReplacements#badAnnotation],
+  /// instead of applying [#correctAnnotation()], instead replace it with
+  /// [AnnotationReplacements#goodAnnotation]
   protected abstract List<AnnotationReplacements> annotationReplacements();
 
-  /**
-   * Matches if all of the following conditions are true: 1) The method matches {@link
-   * #methodMatcher()}, (looks like setUp() or tearDown(), and none of the overrides in the
-   * hierarchy of the method have the appropriate @Before or @After annotations) 2) The method is
-   * not annotated with @Test 3) The enclosing class has an @RunWith annotation and does not extend
-   * TestCase. This marks that the test is intended to run with JUnit 4.
-   */
+  /// Matches if all of the following conditions are true: 1) The method matches [#methodMatcher()],
+  /// (looks like setUp() or tearDown(), and none of the overrides in the hierarchy of the method
+  /// have the appropriate @Before or @After annotations) 2) The method is not annotated with @Test
+  /// 3) The enclosing class has an @RunWith annotation and does not extend TestCase. This marks
+  /// that the test is intended to run with JUnit 4.
   @Override
   public Description matchMethod(MethodTree methodTree, VisitorState state) {
     boolean matches =
         allOf(
                 methodMatcher(),
-                not(hasAnnotationOnAnyOverriddenMethod(JUNIT_TEST)),
+                not(hasAnnotationOnAnyOverriddenMethod(JUNIT4_TEST_ANNOTATION)),
                 enclosingClass(isJUnit4TestClass))
             .matches(methodTree, state);
     if (!matches) {
@@ -108,7 +97,7 @@ abstract class AbstractJUnit4InitMethodNotRun extends BugChecker implements Meth
 
     // Search for another @Before annotation on the method and replace the import
     // if we find one
-    String correctAnnotation = correctAnnotation();
+    ClassName correctAnnotation = correctAnnotation();
     String unqualifiedClassName = getUnqualifiedClassName(correctAnnotation);
     for (AnnotationTree annotationNode : methodTree.getModifiers().getAnnotations()) {
       Symbol annoSymbol = ASTHelpers.getSymbol(annotationNode);
@@ -141,7 +130,10 @@ abstract class AbstractJUnit4InitMethodNotRun extends BugChecker implements Meth
   }
 
   private @Nullable Description tryToReplaceAnnotation(
-      MethodTree methodTree, VisitorState state, String badAnnotation, String goodAnnotation) {
+      MethodTree methodTree,
+      VisitorState state,
+      ClassName badAnnotation,
+      ClassName goodAnnotation) {
     String finalName = getUnqualifiedClassName(goodAnnotation);
     if (hasAnnotation(badAnnotation).matches(methodTree, state)) {
       AnnotationTree annotationTree = findAnnotation(methodTree, state, badAnnotation);
@@ -156,26 +148,27 @@ abstract class AbstractJUnit4InitMethodNotRun extends BugChecker implements Meth
     }
   }
 
-  private static String getUnqualifiedClassName(String goodAnnotation) {
-    return goodAnnotation.substring(goodAnnotation.lastIndexOf(".") + 1);
+  private static String getUnqualifiedClassName(ClassName goodAnnotation) {
+    String name = goodAnnotation.toString();
+    return name.substring(name.lastIndexOf('.') + 1);
   }
 
   private static AnnotationTree findAnnotation(
-      MethodTree methodTree, VisitorState state, String annotationName) {
+      MethodTree methodTree, VisitorState state, ClassName annotationName) {
     AnnotationTree annotationNode = null;
     for (AnnotationTree annotation : methodTree.getModifiers().getAnnotations()) {
-      if (ASTHelpers.getSymbol(annotation).equals(state.getSymbolFromString(annotationName))) {
+      if (ASTHelpers.getSymbol(annotation).equals(annotationName.symbol(state))) {
         annotationNode = annotation;
       }
     }
     return annotationNode;
   }
 
-  protected static class AnnotationReplacements implements Serializable {
-    private final String goodAnnotation;
-    private final String badAnnotation;
+  protected static class AnnotationReplacements {
+    private final ClassName goodAnnotation;
+    private final ClassName badAnnotation;
 
-    protected AnnotationReplacements(String badAnnotation, String goodAnnotation) {
+    protected AnnotationReplacements(ClassName badAnnotation, ClassName goodAnnotation) {
       this.goodAnnotation = goodAnnotation;
       this.badAnnotation = badAnnotation;
     }

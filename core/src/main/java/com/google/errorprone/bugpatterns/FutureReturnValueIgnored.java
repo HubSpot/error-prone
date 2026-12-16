@@ -35,11 +35,9 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import com.sun.tools.javac.code.Type;
 import java.util.Optional;
-import java.util.concurrent.CompletionService;
-import java.util.concurrent.ForkJoinTask;
 import javax.inject.Inject;
 
-/** See BugPattern annotation. */
+/// See BugPattern annotation.
 @BugPattern(
     summary =
         "Return value of methods returning Future must be checked. Ignoring returned Futures "
@@ -50,23 +48,22 @@ import javax.inject.Inject;
 public class FutureReturnValueIgnored extends AbstractReturnValueIgnored
     implements ReturnTreeMatcher {
   private static final Supplier<Type> FUTURE =
-      memoize(
-          state -> {
-            var symbol = state.getElements().getTypeElement("java.util.concurrent.Future");
-            return symbol == null ? null : (Type) symbol.asType();
-          });
+      memoize(state -> {
+        var symbol = state.getElements().getTypeElement("java.util.concurrent.Future");
+        return symbol == null ? null : (Type) symbol.asType();
+      });
 
   private static final Matcher<ExpressionTree> IGNORED_METHODS =
       anyOf(
           // ForkJoinTask#fork has side-effects and returns 'this', so it's reasonable to ignore
           // the return value.
           instanceMethod()
-              .onDescendantOf(ForkJoinTask.class.getName())
+              .onDescendantOf("java.util.concurrent.ForkJoinTask")
               .named("fork")
               .withNoParameters(),
           // CompletionService is intended to be used in a way where the Future returned
           // from submit is discarded, because the Futures are available later via e.g. take()
-          instanceMethod().onDescendantOf(CompletionService.class.getName()).named("submit"),
+          instanceMethod().onDescendantOf("java.util.concurrent.CompletionService").named("submit"),
           // IntelliJ's executeOnPooledThread wraps the Callable/Runnable in one that catches
           // Throwable, so it can't fail (unless logging the Throwable also throws, but there's
           // nothing much to be done at that point).
@@ -105,6 +102,11 @@ public class FutureReturnValueIgnored extends AbstractReturnValueIgnored
               && ASTHelpers.isSubtype(
                   ASTHelpers.getUpperBound(resultType, state.getTypes()), futureType, state);
         }
+        Type returnType = sym.getReturnType();
+        if (!ASTHelpers.isSubtype(
+            ASTHelpers.getUpperBound(returnType, state.getTypes()), futureType, state)) {
+          return false;
+        }
         if (hasAnnotation(sym, CAN_IGNORE_RETURN_VALUE_ANNOTATION, state)) {
           return false;
         }
@@ -120,12 +122,7 @@ public class FutureReturnValueIgnored extends AbstractReturnValueIgnored
             return false;
           }
         }
-        if (IGNORED_METHODS.matches(tree, state)) {
-          return false;
-        }
-        Type returnType = sym.getReturnType();
-        return ASTHelpers.isSubtype(
-            ASTHelpers.getUpperBound(returnType, state.getTypes()), futureType, state);
+        return !IGNORED_METHODS.matches(tree, state);
       };
 
   @Inject

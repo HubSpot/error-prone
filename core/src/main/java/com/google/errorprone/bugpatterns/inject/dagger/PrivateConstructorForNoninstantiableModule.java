@@ -39,9 +39,7 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.Tree;
 import java.util.function.Predicate;
 
-/**
- * @author gak@google.com (Gregory Kick)
- */
+/// @author gak@google.com (Gregory Kick)
 @BugPattern(
     summary = "Add a private constructor to modules that will not be instantiated by Dagger.",
     severity = SUGGESTION)
@@ -60,9 +58,8 @@ public class PrivateConstructorForNoninstantiableModule extends BugChecker
 
     ImmutableList<Tree> nonSyntheticMembers =
         classTree.getMembers().stream()
-            .filter(
-                tree ->
-                    !(tree instanceof MethodTree methodTree && isGeneratedConstructor(methodTree)))
+            .filter(tree ->
+                !(tree instanceof MethodTree methodTree && isGeneratedConstructor(methodTree)))
             .collect(toImmutableList());
 
     // ignore empty modules

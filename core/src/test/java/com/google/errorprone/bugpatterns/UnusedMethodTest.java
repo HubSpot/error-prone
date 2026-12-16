@@ -20,7 +20,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/** Tests for {@link UnusedMethod}. */
+/// Tests for [UnusedMethod].
 @RunWith(JUnit4.class)
 public final class UnusedMethodTest {
 
@@ -990,6 +990,27 @@ public final class UnusedMethodTest {
 
               void f(Frobnicator f) {
                 var unused = f.frobnicate();
+              }
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void localClassInPublicMethodExtendingPrivateClass() {
+    helper
+        .addSourceLines(
+            "Test.java",
+            """
+            public class Test {
+              private static class Base {
+                // BUG: Diagnostic contains: 'neverCalled' is never used
+                void neverCalled() {}
+              }
+
+              public Object make() {
+                class Local extends Base {}
+                return new Local();
               }
             }
             """)

@@ -37,9 +37,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/**
- * @author mariasam@google.com (Maria Sam)
- */
+/// @author mariasam@google.com (Maria Sam)
 @BugPattern(
     summary = "This for loop increments the same variable in the header and in the body",
     severity = WARNING)
@@ -57,10 +55,8 @@ public class IncrementInForLoopAndHeader extends BugChecker implements ForLoopTr
     ImmutableSet<Symbol> incrementedSymbols =
         updates.stream()
             .filter(expStateTree -> expStateTree.getExpression() instanceof UnaryTree)
-            .map(
-                expStateTree ->
-                    ASTHelpers.getSymbol(
-                        ((UnaryTree) expStateTree.getExpression()).getExpression()))
+            .map(expStateTree ->
+                ASTHelpers.getSymbol(((UnaryTree) expStateTree.getExpression()).getExpression()))
             .filter(Objects::nonNull)
             .collect(toImmutableSet());
 

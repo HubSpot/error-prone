@@ -17,11 +17,10 @@
 package com.google.errorprone.bugpatterns.checkreturnvalue;
 
 import static com.google.common.base.Preconditions.checkNotNull;
-import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE_LITE_BUILDER_CLASS;
-import static com.google.errorprone.matchers.ProtobufMatchers.MUTABLE_MESSAGE_LITE_CLASS;
+import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE_LITE_BUILDER;
+import static com.google.errorprone.matchers.ProtobufMatchers.MUTABLE_MESSAGE_LITE;
 import static com.google.errorprone.predicates.TypePredicates.isDescendantOfAny;
 
-import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.checkreturnvalue.Rules.ErrorProneMethodRule;
 import com.google.errorprone.predicates.TypePredicate;
@@ -31,32 +30,26 @@ import com.sun.tools.javac.code.Type;
 import java.util.Optional;
 import org.safere.Pattern;
 
-/** Rules for methods on proto messages and builders. */
+/// Rules for methods on proto messages and builders.
 public final class ProtoRules {
 
   private ProtoRules() {}
 
-  /**
-   * Returns a rule that handles proto builders, making their fluent setter methods' results
-   * ignorable.
-   */
+  /// Returns a rule that handles proto builders, making their fluent setter methods' results
+  /// ignorable.
   public static ResultUseRule<VisitorState, Symbol> protoBuilders() {
-    return new ProtoRule(
-        isDescendantOfAny(ImmutableSet.of(MESSAGE_LITE_BUILDER_CLASS)), "PROTO_BUILDER");
+    return new ProtoRule(isDescendantOfAny(MESSAGE_LITE_BUILDER), "PROTO_BUILDER");
   }
 
-  /**
-   * Returns a rule that handles mutable protos, making their fluent setter methods' results
-   * ignorable.
-   */
+  /// Returns a rule that handles mutable protos, making their fluent setter methods' results
+  /// ignorable.
   public static ResultUseRule<VisitorState, Symbol> mutableProtos() {
-    return new ProtoRule(
-        isDescendantOfAny(ImmutableSet.of(MUTABLE_MESSAGE_LITE_CLASS)), "MUTABLE_PROTO");
+    return new ProtoRule(isDescendantOfAny(MUTABLE_MESSAGE_LITE), "MUTABLE_PROTO");
   }
 
   // TODO(cgdecker): Move proto rules from IgnoredPureGetter and ReturnValueIgnored here
 
-  /** Rules for methods on protos. */
+  /// Rules for methods on protos.
   private static final class ProtoRule extends ErrorProneMethodRule {
     // Methods that start this way produce a modification to the proto, and either return this
     // or return the parameter given, for chaining purposes.

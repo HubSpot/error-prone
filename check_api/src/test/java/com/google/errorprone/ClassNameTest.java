@@ -22,6 +22,7 @@ import static org.junit.Assert.assertThrows;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.testing.EqualsTester;
+import com.google.common.testing.GcFinalization;
 import com.sun.source.util.JavacTask;
 import com.sun.tools.javac.api.BasicJavacTask;
 import com.sun.tools.javac.api.JavacTaskImpl;
@@ -30,16 +31,26 @@ import com.sun.tools.javac.code.Symbol.ClassSymbol;
 import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.file.JavacFileManager;
 import com.sun.tools.javac.util.Context;
+import java.lang.ref.Reference;
+import java.lang.ref.WeakReference;
 import org.junit.Test;
 
-/** Tests for {@link ClassName}. */
+/// Tests for [ClassName].
 public final class ClassNameTest {
 
   @Test
   public void validation() {
     assertThrows(NullPointerException.class, () -> ClassName.of(null));
     assertThrows(IllegalArgumentException.class, () -> ClassName.of(""));
+    assertThrows(IllegalArgumentException.class, () -> ClassName.of(".com.google.Foo"));
     assertThrows(IllegalArgumentException.class, () -> ClassName.of("com.google.Foo."));
+    assertThrows(IllegalArgumentException.class, () -> ClassName.of("com.google..Foo"));
+    assertThrows(IllegalArgumentException.class, () -> ClassName.of("java.util.*"));
+    assertThrows(IllegalArgumentException.class, () -> ClassName.of("java/lang/String"));
+    assertThrows(IllegalArgumentException.class, () -> ClassName.of("Ljava/lang/String;"));
+    assertThrows(IllegalArgumentException.class, () -> ClassName.of(" java.lang.String"));
+    assertThrows(IllegalArgumentException.class, () -> ClassName.of("java.lang.String "));
+    assertThrows(IllegalArgumentException.class, () -> ClassName.of("java.lang. String"));
     assertThrows(IllegalArgumentException.class, () -> ClassName.of("java.lang.String[]"));
     assertThrows(IllegalArgumentException.class, () -> ClassName.of("java.util.List<String>"));
     for (String primitive :
@@ -87,8 +98,11 @@ public final class ClassNameTest {
     assertThat(mapEntryBinary.symbol(state)).isSameInstanceAs(entrySym);
     assertThat(mapEntryCanonical.binaryName(state).toString()).isEqualTo("java.util.Map$Entry");
 
-    // Multi-level nested class (MethodHandles -> Lookup -> ClassOption) when only outer is entered:
+    // Multi-level nested class (MethodHandles -> Lookup -> ClassOption) when only outer is entered,
+    // including when binaryName(state) is called before symbol(state):
     ClassName classOption = ClassName.of("java.lang.invoke.MethodHandles.Lookup.ClassOption");
+    assertThat(classOption.binaryName(state).toString())
+        .isEqualTo("java.lang.invoke.MethodHandles$Lookup$ClassOption");
     assertThat(classOption.symbol(state)).isNotNull();
 
     // Missing top-level class (no '$') and non-existent nested class under an existing outer class:
@@ -112,18 +126,26 @@ public final class ClassNameTest {
     assertThat(spliteratorOfInt.symbol(unit1State)).isNull();
     assertThat(spliteratorOfInt.type(unit1State)).isNull();
     assertThat(spliteratorOfInt.asTypeSupplier().get(unit1State)).isNull();
+    assertThat(unit1State.getSymbolFromString("java.util.Spliterator.OfInt")).isNull();
+    assertThat(unit1State.getTypeFromString("java.util.Spliterator$OfInt")).isNull();
 
-    // Enter Spliterator in Symtab; unit1State keeps its per-unit negative cache, whereas
-    // unit2State (a fresh compilation unit in the same javac invocation) resolves it:
+    // Entering Spliterator in Symtab during unit 1 (e.g. when supertypes are lazily completed)
+    // allows subsequent lookups in the same unit (and later units in the same invocation) to
+    // resolve it without being poisoned by the earlier negative lookup:
     Symtab symtab1 = unit1State.getSymtab();
     var unused1 =
         symtab1.enterClass(
             symtab1.java_base, unit1State.getNames().fromString("java.util.Spliterator"));
-    assertThat(spliteratorOfInt.symbol(unit1State)).isNull();
+    ClassSymbol sym1 = spliteratorOfInt.symbol(unit1State);
+    assertThat(sym1).isNotNull();
+    assertThat(spliteratorOfInt.type(unit1State)).isSameInstanceAs(sym1.asType());
+    assertThat(unit1State.getSymbolFromString("java.util.Spliterator.OfInt"))
+        .isSameInstanceAs(sym1);
+    assertThat(unit1State.getTypeFromString("java.util.Spliterator$OfInt"))
+        .isSameInstanceAs(sym1.asType());
 
     VisitorState unit2State = VisitorState.createForUtilityPurposes(context1);
-    ClassSymbol sym1 = spliteratorOfInt.symbol(unit2State);
-    assertThat(sym1).isNotNull();
+    assertThat(spliteratorOfInt.symbol(unit2State)).isSameInstanceAs(sym1);
     assertThat(spliteratorOfInt.type(unit2State)).isSameInstanceAs(sym1.asType());
 
     // Subsequent compilation invocation gets a fresh symbol from its own Context:
@@ -136,6 +158,27 @@ public final class ClassNameTest {
     ClassSymbol sym2 = spliteratorOfInt.symbol(invocation2State);
     assertThat(sym2).isNotNull();
     assertThat(sym2).isNotSameInstanceAs(sym1);
+    // Interleaved lookup back on context1 still returns sym1 without clobbering.
+    assertThat(spliteratorOfInt.symbol(unit1State)).isSameInstanceAs(sym1);
+    assertThat(spliteratorOfInt.symbol(invocation2State)).isSameInstanceAs(sym2);
+  }
+
+  @Test
+  public void doesNotRetainContextAfterCompilation() {
+    ClassName listName = ClassName.of("java.util.List");
+    WeakReference<ClassSymbol> symbolRef = resolveInTransientCompilation(listName);
+    try {
+      GcFinalization.awaitClear(symbolRef);
+    } finally {
+      Reference.reachabilityFence(listName);
+    }
+  }
+
+  private static WeakReference<ClassSymbol> resolveInTransientCompilation(ClassName className) {
+    VisitorState state = VisitorState.createForUtilityPurposes(newContext());
+    ClassSymbol symbol = className.symbol(state);
+    assertThat(symbol).isNotNull();
+    return new WeakReference<>(symbol);
   }
 
   private static Context newContext() {

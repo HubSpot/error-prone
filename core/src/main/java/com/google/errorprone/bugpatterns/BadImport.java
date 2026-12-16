@@ -20,6 +20,7 @@ import static com.google.errorprone.matchers.ChildMultiMatcher.MatchType.AT_LEAS
 import static com.google.errorprone.matchers.Matchers.annotations;
 import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE_LITE;
 import static com.google.errorprone.util.ASTHelpers.getSymbol;
+import static com.google.errorprone.util.ASTHelpers.hasExplicitSource;
 import static com.google.errorprone.util.ASTHelpers.isSubtype;
 import static com.google.errorprone.util.MoreAnnotations.isTypeAnnotation;
 
@@ -33,6 +34,7 @@ import com.google.errorprone.fixes.SuggestedFix;
 import com.google.errorprone.fixes.SuggestedFixes;
 import com.google.errorprone.matchers.Description;
 import com.google.errorprone.matchers.MultiMatcher;
+import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.ClassTree;
@@ -40,6 +42,7 @@ import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
@@ -48,10 +51,9 @@ import com.sun.tools.javac.code.Symbol.PackageSymbol;
 import java.util.Set;
 import javax.inject.Inject;
 import javax.lang.model.element.Name;
+import org.jspecify.annotations.Nullable;
 
-/**
- * @author awturner@google.com (Andy Turner)
- */
+/// @author awturner@google.com (Andy Turner)
 @BugPattern(
     summary =
         "Importing nested classes/static methods/static fields with commonly-used names can make "
@@ -60,14 +62,11 @@ import javax.lang.model.element.Name;
             + "can make the code clearer.",
     severity = WARNING)
 public class BadImport extends BugChecker implements ImportTreeMatcher {
-  /**
-   * Class names which are bad as a direct import if they have an enclosing class.
-   *
-   * <p>The common factor for these names isn't just that they may be vague class names; there are
-   * many more examples of that. What's important is that they are vague <em>and</em> generally
-   * clarified by the name of the outer class (that is, {@code Foo.Builder} is clearer than {@code
-   * Builder}).
-   */
+  /// Class names which are bad as a direct import if they have an enclosing class.
+  ///
+  /// The common factor for these names isn't just that they may be vague class names; there are
+  /// many more examples of that. What's important is that they are vague *and* generally clarified
+  /// by the name of the outer class (that is, `Foo.Builder` is clearer than `Builder`).
   static final ImmutableSet<String> BAD_NESTED_CLASSES =
       ImmutableSet.of(
           "Builder",
@@ -104,19 +103,17 @@ public class BadImport extends BugChecker implements ImportTreeMatcher {
   private static final MultiMatcher<Tree, AnnotationTree> HAS_TYPE_USE_ANNOTATION =
       annotations(AT_LEAST_ONE, (t, state) -> isTypeAnnotation(getSymbol(t.getAnnotationType())));
 
-  /**
-   * Enclosing types that their nested type imports are vague.
-   *
-   * <p>Some types are meant to provide a namespace; therefore, imports for their nested types can
-   * be confusing.
-   *
-   * <p>For instance, unlike its name suggests, {@code org.immutables.value.Value.Immutable} is used
-   * to generate immutable value types, and its import can be misleading. So, importing {@code
-   * org.immutables.value.Value} and using {@code @Value.Immutable} is more favorable than importing
-   * {@code org.immutables.value.Value.Immutable} and using {@code @Immutable}.
-   *
-   * <p>Note that this does not disallow import an enclosing type but its nested types instead.
-   */
+  /// Enclosing types that their nested type imports are vague.
+  ///
+  /// Some types are meant to provide a namespace; therefore, imports for their nested types can be
+  /// confusing.
+  ///
+  /// For instance, unlike its name suggests, `org.immutables.value.Value.Immutable` is used to
+  /// generate immutable value types, and its import can be misleading. So, importing
+  /// `org.immutables.value.Value` and using `@Value.Immutable` is more favorable than importing
+  /// `org.immutables.value.Value.Immutable` and using `@Immutable`.
+  ///
+  /// Note that this does not disallow import an enclosing type but its nested types instead.
   private final ImmutableSet<String> badEnclosingTypes;
 
   private final boolean warnAboutTruth8AssertThat;
@@ -234,7 +231,18 @@ public class BadImport extends BugChecker implements ImportTreeMatcher {
           }
 
           @Override
-          public IdentifierTree visitIdentifier(IdentifierTree node, Void unused) {
+          public @Nullable IdentifierTree visitVariable(VariableTree node, Void unused) {
+            if (!hasExplicitSource(node, state)) {
+              return null;
+            }
+            return super.visitVariable(node, unused);
+          }
+
+          @Override
+          public @Nullable IdentifierTree visitIdentifier(IdentifierTree node, Void unused) {
+            if (!hasExplicitSource(node, state)) {
+              return null;
+            }
             Symbol nodeSymbol = getSymbol(node);
             if (symbols.contains(nodeSymbol) && !isSuppressed(node, state)) {
               if (!(getCurrentPath().getParentPath().getLeaf() instanceof CaseTree)) {
@@ -250,10 +258,16 @@ public class BadImport extends BugChecker implements ImportTreeMatcher {
           // e.g. @Nullable Builder -> SomeClass.@Nullable Builder.
           private void moveTypeAnnotations(IdentifierTree node) {
             Tree parent = getCurrentPath().getParentPath().getLeaf();
-            switch (parent.getKind()) {
-              case METHOD, VARIABLE, ANNOTATED_TYPE ->
-                  moveTypeAnnotations(node, parent, state, builder);
-              case PARAMETERIZED_TYPE -> {
+            switch (parent) {
+              case MethodTree methodTree when node.equals(methodTree.getReturnType()) ->
+                  moveTypeAnnotations(node, methodTree, state, builder);
+              case VariableTree variableTree when node.equals(variableTree.getType()) ->
+                  moveTypeAnnotations(node, variableTree, state, builder);
+              case AnnotatedTypeTree annotatedTypeTree
+                  when node.equals(annotatedTypeTree.getUnderlyingType()) ->
+                  moveTypeAnnotations(node, annotatedTypeTree, state, builder);
+              case ParameterizedTypeTree parameterizedTypeTree
+                  when node.equals(parameterizedTypeTree.getType()) -> {
                 Tree grandParent = getCurrentPath().getParentPath().getParentPath().getLeaf();
                 if (grandParent instanceof VariableTree || grandParent instanceof MethodTree) {
                   moveTypeAnnotations(node, grandParent, state, builder);

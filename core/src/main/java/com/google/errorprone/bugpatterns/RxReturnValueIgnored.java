@@ -43,7 +43,7 @@ import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import com.sun.tools.javac.code.Type;
 import javax.inject.Inject;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} for details. */
+/// A [BugChecker]; see the associated [BugPattern] for details.
 @BugPattern(
     summary =
         "Returned Rx objects must be checked. Ignoring a returned Rx value means it is never "
@@ -71,10 +71,9 @@ public final class RxReturnValueIgnored extends AbstractReturnValueIgnored {
     // superclass was annotated with @CanIgnoreReturnValue but the parent did not intend to
     // return an Rx type
     return streamSuperMethods(sym, state.getTypes())
-        .anyMatch(
-            superSym ->
-                hasAnnotation(superSym, CAN_IGNORE_RETURN_VALUE_ANNOTATION, state)
-                    && superSym.getReturnType().tsym.equals(sym.getReturnType().tsym));
+        .anyMatch(superSym ->
+            hasAnnotation(superSym, CAN_IGNORE_RETURN_VALUE_ANNOTATION, state)
+                && superSym.getReturnType().tsym.equals(sym.getReturnType().tsym));
   }
 
   private static boolean isExemptedMethod(ExpressionTree tree, VisitorState state) {

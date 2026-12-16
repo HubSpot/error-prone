@@ -17,7 +17,6 @@
 package com.google.errorprone;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
-import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.truth.Truth.assertThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.Files.newOutputStream;
@@ -28,11 +27,14 @@ import com.google.common.collect.ImmutableClassToInstanceMap;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.errorprone.ErrorProneOptions.Severity;
+import com.google.errorprone.ErrorProneOptions.SeverityOverride.BulkOverride;
+import com.google.errorprone.ErrorProneOptions.SeverityOverride.CheckSeverity;
 import com.google.errorprone.apply.ImportOrganizer;
 import com.sun.source.util.TreePath;
 import com.sun.tools.javac.util.Context;
 import java.io.File;
 import java.io.IOException;
+import java.io.InvalidClassException;
 import java.io.ObjectOutputStream;
 import java.io.ObjectStreamClass;
 import java.io.Serializable;
@@ -49,11 +51,9 @@ import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 import org.safere.Pattern;
 
-/**
- * Unit tests for {@code ErrorProneOptions}.
- *
- * @author eaftan@google.com (Eddie Aftandilian)
- */
+/// Unit tests for `ErrorProneOptions`.
+///
+/// @author eaftan@google.com (Eddie Aftandilian)
 @RunWith(JUnit4.class)
 public class ErrorProneOptionsTest {
   @Rule public final TemporaryFolder tempFolder = new TemporaryFolder();
@@ -73,33 +73,30 @@ public class ErrorProneOptionsTest {
             "-Xep:", // no check name
             "-Xep:Foo:FJDKFJSD"); // nonexistent severity level
 
-    badArgs.forEach(
-        arg -> {
-          InvalidCommandLineOptionException expected =
-              assertThrows(
-                  InvalidCommandLineOptionException.class,
-                  () -> ErrorProneOptions.processArgs(Arrays.asList(arg)));
-          assertThat(expected).hasMessageThat().contains("invalid flag");
-        });
+    badArgs.forEach(arg -> {
+      InvalidCommandLineOptionException expected =
+          assertThrows(
+              InvalidCommandLineOptionException.class,
+              () -> ErrorProneOptions.processArgs(Arrays.asList(arg)));
+      assertThat(expected).hasMessageThat().contains("invalid flag");
+    });
   }
 
   @Test
   public void handlesErrorProneSeverityFlags() {
     String[] args1 = {"-Xep:Check1"};
     ErrorProneOptions options = ErrorProneOptions.processArgs(args1);
-    ImmutableMap<String, Severity> expectedSeverityMap =
-        ImmutableMap.of("Check1", Severity.DEFAULT);
-    assertThat(options.getSeverityMap()).isEqualTo(expectedSeverityMap);
+    assertThat(options.severityOverrides())
+        .containsExactly(new CheckSeverity("Check1", Severity.DEFAULT));
 
     String[] args2 = {"-Xep:Check1", "-Xep:Check2:OFF", "-Xep:Check3:WARN"};
     options = ErrorProneOptions.processArgs(args2);
-    expectedSeverityMap =
-        ImmutableMap.<String, Severity>builder()
-            .put("Check1", Severity.DEFAULT)
-            .put("Check2", Severity.OFF)
-            .put("Check3", Severity.WARN)
-            .buildOrThrow();
-    assertThat(options.getSeverityMap()).isEqualTo(expectedSeverityMap);
+    assertThat(options.severityOverrides())
+        .containsExactly(
+            new CheckSeverity("Check1", Severity.DEFAULT),
+            new CheckSeverity("Check2", Severity.OFF),
+            new CheckSeverity("Check3", Severity.WARN))
+        .inOrder();
   }
 
   @Test
@@ -128,22 +125,22 @@ public class ErrorProneOptionsTest {
     ErrorProneOptions options = ErrorProneOptions.processArgs(args);
     String[] expectedRemainingArgs = {"-classpath", "/this/is/classpath", "-verbose"};
     assertThat(options.getRemainingArgs()).containsExactlyElementsIn(expectedRemainingArgs);
-    ImmutableMap<String, Severity> expectedSeverityMap =
-        ImmutableMap.<String, Severity>builder()
-            .put("Check1", Severity.WARN)
-            .put("Check2", Severity.ERROR)
-            .buildOrThrow();
-    assertThat(options.getSeverityMap()).isEqualTo(expectedSeverityMap);
+    assertThat(options.severityOverrides())
+        .containsExactly(
+            new CheckSeverity("Check1", Severity.WARN), new CheckSeverity("Check2", Severity.ERROR))
+        .inOrder();
     ImmutableMap<String, String> expectedFlagsMap = ImmutableMap.of("Check1:Flag1", "Value1");
     assertThat(options.getFlags().getFlagsMap()).containsExactlyEntriesIn(expectedFlagsMap);
   }
 
   @Test
-  public void lastSeverityFlagWins() {
+  public void preservesDuplicateSeverityFlagsInOrder() {
     String[] args = {"-Xep:Check1:ERROR", "-Xep:Check1:OFF"};
     ErrorProneOptions options = ErrorProneOptions.processArgs(args);
-    ImmutableMap<String, Severity> expectedSeverityMap = ImmutableMap.of("Check1", Severity.OFF);
-    assertThat(options.getSeverityMap()).isEqualTo(expectedSeverityMap);
+    assertThat(options.severityOverrides())
+        .containsExactly(
+            new CheckSeverity("Check1", Severity.ERROR), new CheckSeverity("Check1", Severity.OFF))
+        .inOrder();
   }
 
   @Test
@@ -158,28 +155,30 @@ public class ErrorProneOptionsTest {
   public void recognizesAllChecksAsWarnings() {
     ErrorProneOptions options =
         ErrorProneOptions.processArgs(new String[] {"-XepAllDisabledChecksAsWarnings"});
-    assertThat(options.isEnableAllChecksAsWarnings()).isTrue();
+    assertThat(options.severityOverrides())
+        .containsExactly(BulkOverride.ALL_DISABLED_CHECKS_AS_WARNINGS);
   }
 
   @Test
   public void recognizesDemoteErrorToWarning() {
     ErrorProneOptions options =
         ErrorProneOptions.processArgs(new String[] {"-XepAllErrorsAsWarnings"});
-    assertThat(options.isDropErrorsToWarnings()).isTrue();
+    assertThat(options.severityOverrides()).containsExactly(BulkOverride.ALL_ERRORS_AS_WARNINGS);
   }
 
   @Test
   public void recognizesAllSuggestionsAsWarnings() {
     ErrorProneOptions options =
         ErrorProneOptions.processArgs(new String[] {"-XepAllSuggestionsAsWarnings"});
-    assertThat(options.isSuggestionsAsWarnings()).isTrue();
+    assertThat(options.severityOverrides())
+        .containsExactly(BulkOverride.ALL_SUGGESTIONS_AS_WARNINGS);
   }
 
   @Test
   public void recognizesDisableAllChecks() {
     ErrorProneOptions options =
         ErrorProneOptions.processArgs(new String[] {"-XepDisableAllChecks"});
-    assertThat(options.isDisableAllChecks()).isTrue();
+    assertThat(options.severityOverrides()).containsExactly(BulkOverride.DISABLE_ALL_CHECKS);
   }
 
   @Test
@@ -223,7 +222,7 @@ public class ErrorProneOptionsTest {
   public void recognizesDisableAllWarnings() {
     ErrorProneOptions options =
         ErrorProneOptions.processArgs(new String[] {"-XepDisableAllWarnings"});
-    assertThat(options.isDisableAllWarnings()).isTrue();
+    assertThat(options.severityOverrides()).containsExactly(BulkOverride.DISABLE_ALL_WARNINGS);
   }
 
   @Test
@@ -332,6 +331,50 @@ public class ErrorProneOptionsTest {
         .isEqualTo(annotations);
   }
 
+  private static final class ThrowingClassCodeTransformer implements CodeTransformer, Serializable {
+    private static final long serialVersionUID = 12345L;
+
+    @Override
+    public void apply(TreePath path, Context context, DescriptionListener listener) {
+      throw new AssertionError();
+    }
+
+    @Override
+    public ImmutableClassToInstanceMap<Annotation> annotations() {
+      return ImmutableClassToInstanceMap.of();
+    }
+  }
+
+  @Test
+  public void refasterRuleWithDifferentNonRefasterSerialVersionUIDRejected() throws Exception {
+    var rulePath = tempFolder.newFile().toPath();
+    try (var oos =
+        new ObjectOutputStream(newOutputStream(rulePath)) {
+          boolean wroteLong;
+
+          @Override
+          public void writeLong(long val) throws IOException {
+            if (val == ThrowingClassCodeTransformer.serialVersionUID) {
+              wroteLong = true;
+              super.writeLong(~val);
+            } else {
+              super.writeLong(val);
+            }
+          }
+        }) {
+      oos.writeObject(new ThrowingClassCodeTransformer());
+      assertThat(oos.wroteLong).isTrue();
+    }
+
+    var options =
+        ErrorProneOptions.processArgs(
+            new String[] {"-XepPatchChecks:refaster:" + rulePath, "-XepPatchLocation:IN_PLACE"});
+    var thrown =
+        assertThrows(
+            RuntimeException.class, () -> options.patchingOptions().customRefactorer().get().get());
+    assertThat(thrown).hasCauseThat().isInstanceOf(InvalidClassException.class);
+  }
+
   @Test
   public void understandsEmptySetOfNamedCheckers() {
     ErrorProneOptions options =
@@ -393,15 +436,38 @@ public class ErrorProneOptionsTest {
   public void severityOrder() {
     for (Collection<String> permutation :
         Collections2.permutations(ImmutableList.of("A", "B", "C"))) {
-      ImmutableMap<String, Severity> severityMap =
-          permutation.stream().collect(toImmutableMap(x -> x, x -> Severity.ERROR));
       ErrorProneOptions options =
           ErrorProneOptions.processArgs(
               permutation.stream()
                   .map(x -> String.format("-Xep:%s:ERROR", x))
                   .collect(toImmutableList()));
-      assertThat(options.getSeverityMap()).containsExactlyEntriesIn(severityMap).inOrder();
+      assertThat(options.severityOverrides())
+          .containsExactlyElementsIn(
+              permutation.stream()
+                  .map(x -> new CheckSeverity(x, Severity.ERROR))
+                  .collect(toImmutableList()))
+          .inOrder();
     }
+  }
+
+  @Test
+  public void severityOverridesPreserveOrderWithBulkFlags() {
+    ErrorProneOptions options =
+        ErrorProneOptions.processArgs(
+            ImmutableList.of(
+                "-Xep:Check1:ERROR",
+                "-XepAllErrorsAsWarnings",
+                "-Xep:Check2:WARN",
+                "-XepDisableAllWarnings",
+                "-Xep:Check3:ERROR"));
+    assertThat(options.severityOverrides())
+        .containsExactly(
+            new CheckSeverity("Check1", Severity.ERROR),
+            BulkOverride.ALL_ERRORS_AS_WARNINGS,
+            new CheckSeverity("Check2", Severity.WARN),
+            BulkOverride.DISABLE_ALL_WARNINGS,
+            new CheckSeverity("Check3", Severity.ERROR))
+        .inOrder();
   }
 
   @Test
@@ -428,24 +494,22 @@ public class ErrorProneOptionsTest {
         UTF_8);
 
     String[] args = {"@" + source.getAbsolutePath()};
-    ImmutableMap<String, Severity> expectedSeverityMap =
-        ImmutableMap.<String, Severity>builder()
-            .put("UnicodeEscape", Severity.OFF)
-            .put("InvalidBlockTag", Severity.OFF)
-            .put("JavaUtilDate", Severity.OFF)
-            .put("LabelledBreakTarget", Severity.OFF)
-            .put("JUnit4TestNotRun", Severity.OFF)
-            .put("ComparableType", Severity.OFF)
-            .put("EqualsHashCode", Severity.WARN)
-            .put("ReturnValueIgnored", Severity.WARN)
-            .put("ArrayToString", Severity.WARN)
-            .put("MisusedDayOfYear", Severity.WARN)
-            .put("SelfComparison", Severity.WARN)
-            .put("MisusedWeekYear", Severity.WARN)
-            .buildOrThrow();
-
     ErrorProneOptions options = ErrorProneOptions.processArgs(args);
-    assertThat(options.getSeverityMap()).isEqualTo(expectedSeverityMap);
+    assertThat(options.severityOverrides())
+        .containsExactly(
+            new CheckSeverity("UnicodeEscape", Severity.OFF),
+            new CheckSeverity("InvalidBlockTag", Severity.OFF),
+            new CheckSeverity("JavaUtilDate", Severity.OFF),
+            new CheckSeverity("LabelledBreakTarget", Severity.OFF),
+            new CheckSeverity("JUnit4TestNotRun", Severity.OFF),
+            new CheckSeverity("ComparableType", Severity.OFF),
+            new CheckSeverity("EqualsHashCode", Severity.WARN),
+            new CheckSeverity("ReturnValueIgnored", Severity.WARN),
+            new CheckSeverity("ArrayToString", Severity.WARN),
+            new CheckSeverity("MisusedDayOfYear", Severity.WARN),
+            new CheckSeverity("SelfComparison", Severity.WARN),
+            new CheckSeverity("MisusedWeekYear", Severity.WARN))
+        .inOrder();
   }
 
   @Test
@@ -482,22 +546,25 @@ public class ErrorProneOptionsTest {
       "-Xep:IntLongMath:ERROR"
     };
 
-    // To make the result easier to follow, the `args` set flags to ERROR,
-    // the first config file uses WARN, and the second config file uses OFF.
-    ImmutableMap<String, Severity> expectedSeverityMap =
-        ImmutableMap.<String, Severity>builder()
-            .put("InvalidParam", Severity.WARN)
-            .put("EffectivelyPrivate", Severity.OFF)
-            .put("UnicodeEscape", Severity.ERROR)
-            .put("JavaUtilDate", Severity.ERROR)
-            .put("JUnit4TestNotRun", Severity.ERROR)
-            .put("EmptyBlockTag", Severity.OFF)
-            .put("ReturnValueIgnored", Severity.OFF)
-            .put("IntLongMath", Severity.ERROR)
-            .buildOrThrow();
-
     ErrorProneOptions options = ErrorProneOptions.processArgs(args);
-    assertThat(options.getSeverityMap()).isEqualTo(expectedSeverityMap);
+    assertThat(options.severityOverrides())
+        .containsExactly(
+            new CheckSeverity("InvalidParam", Severity.ERROR),
+            new CheckSeverity("EffectivelyPrivate", Severity.ERROR),
+            new CheckSeverity("UnicodeEscape", Severity.ERROR),
+            new CheckSeverity("JavaUtilDate", Severity.ERROR),
+            new CheckSeverity("InvalidParam", Severity.WARN),
+            new CheckSeverity("JUnit4TestNotRun", Severity.WARN),
+            new CheckSeverity("EmptyBlockTag", Severity.WARN),
+            new CheckSeverity("UnicodeEscape", Severity.ERROR),
+            new CheckSeverity("JUnit4TestNotRun", Severity.ERROR),
+            new CheckSeverity("EffectivelyPrivate", Severity.OFF),
+            new CheckSeverity("ReturnValueIgnored", Severity.OFF),
+            new CheckSeverity("EmptyBlockTag", Severity.OFF),
+            new CheckSeverity("IntLongMath", Severity.OFF),
+            new CheckSeverity("JavaUtilDate", Severity.ERROR),
+            new CheckSeverity("IntLongMath", Severity.ERROR))
+        .inOrder();
   }
 
   @Test

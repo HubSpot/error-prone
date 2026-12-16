@@ -21,7 +21,7 @@ import static com.google.errorprone.BugPattern.SeverityLevel.WARNING;
 import static com.google.errorprone.matchers.Description.NO_MATCH;
 import static com.google.errorprone.matchers.Matchers.instanceMethod;
 import static com.google.errorprone.matchers.Matchers.staticMethod;
-import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE_LITE_CLASS;
+import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE_LITE;
 import static com.google.errorprone.suppliers.Suppliers.typeFromString;
 import static com.google.errorprone.util.ASTHelpers.getSymbol;
 import static com.google.errorprone.util.ASTHelpers.getType;
@@ -50,7 +50,7 @@ import com.sun.tools.javac.code.Type;
 import java.util.HashMap;
 import java.util.Map;
 
-/** A BugPattern; see the summary. */
+/// A BugPattern; see the summary.
 @BugPattern(
     summary =
         "This collection is already immutable (just not ImmutableList/ImmutableMap); copying it is"
@@ -63,9 +63,9 @@ public final class UnnecessaryCopy extends BugChecker implements CompilationUnit
               "com.google.common.collect.ImmutableList", "com.google.common.collect.ImmutableMap")
           .named("copyOf");
 
-  /** Methods that we know return an immutable collection (just not Immutable). */
+  /// Methods that we know return an immutable collection (just not Immutable).
   private static final Matcher<ExpressionTree> PROTO_GETTER =
-      instanceMethod().onDescendantOf(MESSAGE_LITE_CLASS);
+      instanceMethod().onDescendantOf(MESSAGE_LITE);
 
   private static final Supplier<Type> MAP_TYPE = typeFromString("java.util.Map");
 
@@ -150,6 +150,6 @@ public final class UnnecessaryCopy extends BugChecker implements CompilationUnit
     throw new AssertionError("Unknown type");
   }
 
-  /** A suspicious {@link VariableTree} and the {@code copyOf} call used to initialise it. */
+  /// A suspicious [VariableTree] and the `copyOf` call used to initialise it.
   private record Offender(VariableTree variableTree, MethodInvocationTree methodInvocationTree) {}
 }

@@ -25,7 +25,7 @@ import com.google.testing.junit.testparameterinjector.TestParameterInjector;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-/** {@link StreamResourceLeakTest}Test */
+/// [StreamResourceLeak]Test
 @RunWith(TestParameterInjector.class)
 public class StreamResourceLeakTest {
 
@@ -335,6 +335,33 @@ public class StreamResourceLeakTest {
               public Stream<Path> list() throws IOException {
                 // BUG: Diagnostic contains: should be closed
                 return Files.list(path);
+              }
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void methodReference() {
+    testHelper
+        .addSourceLines(
+            "Test.java",
+            """
+            import java.io.IOException;
+            import java.nio.file.Files;
+            import java.nio.file.Path;
+            import java.util.stream.Stream;
+
+            class Test {
+              interface IOFunction<T, R> {
+                R apply(T t) throws IOException;
+              }
+
+              void f(IOFunction<Path, Stream<String>> lines) {}
+
+              void g() {
+                // BUG: Diagnostic contains: should be closed
+                f(Files::lines);
               }
             }
             """)

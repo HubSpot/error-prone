@@ -27,7 +27,6 @@ import com.google.common.base.Splitter;
 import com.google.common.base.Supplier;
 import com.google.common.collect.ImmutableClassToInstanceMap;
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.apply.ImportOrganizer;
 
@@ -35,23 +34,21 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectStreamClass;
+import java.io.ObjectStreamField;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.safere.Pattern;
 
-/**
- * Processes command-line options specific to error-prone.
- *
- * <p>Documentation for the available flags are available at https://errorprone.infoflags
- *
- * @author eaftan@google.com (Eddie Aftandilian)
- */
+/// Processes command-line options specific to error-prone.
+///
+/// Documentation for the available flags are available at https://errorprone.infoflags
+///
+/// @author eaftan@google.com (Eddie Aftandilian)
 public final class ErrorProneOptions {
 
   private static final String PREFIX = "-Xep";
@@ -76,7 +73,7 @@ public final class ErrorProneOptions {
   private static final String RECORD_TIMINGS = "-XepRecordTimings";
   private static final String ARGUMENT_FILE_PREFIX = "@";
 
-  /** see {@link javax.tools.OptionChecker#isSupportedOption(String)} */
+  /// see [javax.tools.OptionChecker#isSupportedOption(String)]
   public static int isSupportedOption(String option) {
     boolean isSupported =
         option.startsWith(SEVERITY_PREFIX)
@@ -99,17 +96,8 @@ public final class ErrorProneOptions {
     return isSupported ? 0 : -1;
   }
 
-  public boolean isEnableAllChecksAsWarnings() {
-    return enableAllChecksAsWarnings;
-  }
-
-  public boolean isDisableAllChecks() {
-    return disableAllChecks;
-  }
-
-  /**
-   * Severity levels for an error-prone check that define how the check results should be presented.
-   */
+  /// Severity levels for an error-prone check that define how the check results should be
+  /// presented.
   public enum Severity {
     DEFAULT, // whatever is specified in the @BugPattern annotation
     DYNAMIC,
@@ -117,6 +105,23 @@ public final class ErrorProneOptions {
     HIDDEN,
     WARN,
     ERROR
+  }
+
+  /// A command-line option that modifies check severities or enabled state, preserved in
+  /// command-line order so [com.google.errorprone.scanner.ScannerSupplier#applyOverrides] can
+  /// evaluate bulk flags against each check's metadata (such as `disableable`).
+  public sealed interface SeverityOverride {
+    /// A per-check `-Xep:<checkName>[:severity]` override.
+    record CheckSeverity(String checkName, Severity severity) implements SeverityOverride {}
+
+    /// A blanket `-Xep*` flag affecting multiple checks.
+    enum BulkOverride implements SeverityOverride {
+      ALL_DISABLED_CHECKS_AS_WARNINGS,
+      ALL_ERRORS_AS_WARNINGS,
+      ALL_SUGGESTIONS_AS_WARNINGS,
+      DISABLE_ALL_WARNINGS,
+      DISABLE_ALL_CHECKS,
+    }
   }
 
   record PatchingOptions(
@@ -155,14 +160,9 @@ public final class ErrorProneOptions {
   }
 
   private final ImmutableList<String> remainingArgs;
-  private final ImmutableMap<String, Severity> severityMap;
+  private final ImmutableList<SeverityOverride> severityOverrides;
   private final boolean ignoreUnknownChecks;
   private final boolean disableWarningsInGeneratedCode;
-  private final boolean disableAllWarnings;
-  private final boolean dropErrorsToWarnings;
-  private final boolean suggestionsAsWarnings;
-  private final boolean enableAllChecksAsWarnings;
-  private final boolean disableAllChecks;
   private final boolean isTestOnlyTarget;
   private final boolean isPubliclyVisibleTarget;
   private final ErrorProneFlags flags;
@@ -174,15 +174,10 @@ public final class ErrorProneOptions {
   private final boolean recordTimings;
 
   private ErrorProneOptions(
-      ImmutableMap<String, Severity> severityMap,
+      ImmutableList<SeverityOverride> severityOverrides,
       ImmutableList<String> remainingArgs,
       boolean ignoreUnknownChecks,
       boolean disableWarningsInGeneratedCode,
-      boolean disableAllWarnings,
-      boolean dropErrorsToWarnings,
-      boolean suggestionsAsWarnings,
-      boolean enableAllChecksAsWarnings,
-      boolean disableAllChecks,
       boolean isTestOnlyTarget,
       boolean isPubliclyVisibleTarget,
       ErrorProneFlags flags,
@@ -192,15 +187,10 @@ public final class ErrorProneOptions {
       boolean ignoreLargeCodeGenerators,
       boolean printTimings,
       boolean recordTimings) {
-    this.severityMap = severityMap;
+    this.severityOverrides = severityOverrides;
     this.remainingArgs = remainingArgs;
     this.ignoreUnknownChecks = ignoreUnknownChecks;
     this.disableWarningsInGeneratedCode = disableWarningsInGeneratedCode;
-    this.disableAllWarnings = disableAllWarnings;
-    this.dropErrorsToWarnings = dropErrorsToWarnings;
-    this.suggestionsAsWarnings = suggestionsAsWarnings;
-    this.enableAllChecksAsWarnings = enableAllChecksAsWarnings;
-    this.disableAllChecks = disableAllChecks;
     this.isTestOnlyTarget = isTestOnlyTarget;
     this.isPubliclyVisibleTarget = isPubliclyVisibleTarget;
     this.flags = flags;
@@ -216,8 +206,8 @@ public final class ErrorProneOptions {
     return remainingArgs;
   }
 
-  public ImmutableMap<String, Severity> getSeverityMap() {
-    return severityMap;
+  public ImmutableList<SeverityOverride> severityOverrides() {
+    return severityOverrides;
   }
 
   public boolean ignoreUnknownChecks() {
@@ -226,18 +216,6 @@ public final class ErrorProneOptions {
 
   public boolean disableWarningsInGeneratedCode() {
     return disableWarningsInGeneratedCode;
-  }
-
-  public boolean isDisableAllWarnings() {
-    return disableAllWarnings;
-  }
-
-  public boolean isDropErrorsToWarnings() {
-    return dropErrorsToWarnings;
-  }
-
-  public boolean isSuggestionsAsWarnings() {
-    return suggestionsAsWarnings;
   }
 
   public boolean isTestOnlyTarget() {
@@ -256,15 +234,13 @@ public final class ErrorProneOptions {
     return ignoreLargeCodeGenerators;
   }
 
-  /**
-   * Returns true if Error Prone records how long each check runs, and prints the totals once the
-   * compilation finishes.
-   */
+  /// Returns true if Error Prone records how long each check runs, and prints the totals once the
+  /// compilation finishes.
   public boolean printTimings() {
     return printTimings;
   }
 
-  /** Returns true if Error Prone records how long each check runs. */
+  /// Returns true if Error Prone records how long each check runs.
   public boolean recordTimings() {
     return recordTimings;
   }
@@ -283,19 +259,15 @@ public final class ErrorProneOptions {
 
   private static class Builder {
     private boolean ignoreUnknownChecks = false;
-    private boolean disableAllWarnings = false;
     private boolean disableWarningsInGeneratedCode = false;
-    private boolean dropErrorsToWarnings = false;
-    private boolean suggestionsAsWarnings = false;
-    private boolean enableAllChecksAsWarnings = false;
-    private boolean disableAllChecks = false;
     private boolean isTestOnlyTarget = false;
     private boolean isPubliclyVisibleTarget = false;
     private boolean ignoreSuppressionAnnotations = false;
     private boolean ignoreLargeCodeGenerators = true;
     private boolean printTimings = false;
     private boolean recordTimings = false;
-    private final Map<String, Severity> severityMap = new LinkedHashMap<>();
+    private final ImmutableList.Builder<SeverityOverride> severityOverrides =
+        ImmutableList.builder();
     private final ErrorProneFlags.Builder flagsBuilder = ErrorProneFlags.builder();
     private final PatchingOptions.Builder patchingOptionsBuilder = PatchingOptions.builder();
     private Pattern excludedPattern;
@@ -320,7 +292,11 @@ public final class ErrorProneOptions {
               "invalid flag: " + arg + " (" + parts.get(1) + " was not a valid severity)");
         }
       }
-      severityMap.put(checkName, severity);
+      severityOverrides.add(new SeverityOverride.CheckSeverity(checkName, severity));
+    }
+
+    void addSeverityOverride(SeverityOverride override) {
+      severityOverrides.add(override);
     }
 
     void parseFlag(String flag) {
@@ -339,32 +315,6 @@ public final class ErrorProneOptions {
       this.disableWarningsInGeneratedCode = disableWarningsInGeneratedCode;
     }
 
-    void setDropErrorsToWarnings(boolean dropErrorsToWarnings) {
-      severityMap.entrySet().stream()
-          .filter(e -> e.getValue() == Severity.ERROR)
-          .forEach(e -> e.setValue(Severity.WARN));
-      this.dropErrorsToWarnings = dropErrorsToWarnings;
-    }
-
-    void setSuggestionsAsWarnings(boolean suggestionsAsWarnings) {
-      this.suggestionsAsWarnings = suggestionsAsWarnings;
-    }
-
-    void setDisableAllWarnings(boolean disableAllWarnings) {
-      severityMap.entrySet().stream()
-          .filter(e -> e.getValue() == Severity.WARN)
-          .forEach(e -> e.setValue(Severity.OFF));
-      this.disableAllWarnings = disableAllWarnings;
-    }
-
-    void setEnableAllChecksAsWarnings(boolean enableAllChecksAsWarnings) {
-      // Checks manually disabled before this flag are reset to warning-level
-      severityMap.entrySet().stream()
-          .filter(e -> e.getValue() == Severity.OFF)
-          .forEach(e -> e.setValue(Severity.WARN));
-      this.enableAllChecksAsWarnings = enableAllChecksAsWarnings;
-    }
-
     void setIgnoreLargeCodeGenerators(boolean ignoreLargeCodeGenerators) {
       this.ignoreLargeCodeGenerators = ignoreLargeCodeGenerators;
     }
@@ -375,12 +325,6 @@ public final class ErrorProneOptions {
 
     void setRecordTimings(boolean recordTimings) {
       this.recordTimings = recordTimings;
-    }
-
-    void setDisableAllChecks(boolean disableAllChecks) {
-      // Discard previously set severities so that the DisableAllChecks flag is position sensitive.
-      severityMap.clear();
-      this.disableAllChecks = disableAllChecks;
     }
 
     void setTestOnlyTarget(boolean isTestOnlyTarget) {
@@ -397,15 +341,10 @@ public final class ErrorProneOptions {
 
     ErrorProneOptions build(ImmutableList<String> remainingArgs) {
       return new ErrorProneOptions(
-          ImmutableMap.copyOf(severityMap),
+          severityOverrides.build(),
           remainingArgs,
           ignoreUnknownChecks,
           disableWarningsInGeneratedCode,
-          disableAllWarnings,
-          dropErrorsToWarnings,
-          suggestionsAsWarnings,
-          enableAllChecksAsWarnings,
-          disableAllChecks,
           isTestOnlyTarget,
           isPubliclyVisibleTarget,
           flagsBuilder.build(),
@@ -428,17 +367,13 @@ public final class ErrorProneOptions {
     return EMPTY;
   }
 
-  /**
-   * Check if an argument looks like a argument file.
-   */
+  /// Check if an argument looks like a argument file.
   private static boolean isArgumentFile(String argument) {
     return argument.startsWith(ARGUMENT_FILE_PREFIX);
   }
 
-  /**
-   * Read a CLI argument file, ignoring blank lines and full line comments. It fails if a line tries
-   * to reference another argument file.
-   */
+  /// Read a CLI argument file, ignoring blank lines and full line comments. It fails if a line
+  /// tries to reference another argument file.
   private static ImmutableList<String> loadArgumentFileContent(String fileName) {
     Splitter splitter =
         Splitter.on(CharMatcher.breakingWhitespace()).trimResults().omitEmptyStrings();
@@ -448,31 +383,28 @@ public final class ErrorProneOptions {
           .map(line -> line.replace("#.*", ""))
           // This might damage file paths with spaces.
           .flatMap(splitter::splitToStream)
-          .filter(
-              line -> {
-                if (isArgumentFile(line)) {
-                  // This would in fact be quite tricky to get right.
-                  // Although `@a.cfg` seems pretty clear, relative path, when errorprone is
-                  // invoked from various tools (Maven, Gradle, IDEs), the concept becomes a lot
-                  // fuzzier. I'm in folder `x`, call `mvn -f y`, with arg
-                  // `@${project.basedir}/a.cfg`
-                  // where would `@b.cfg` invoked in `a.cfg` be?
-                  // Instead the user can explicitly specify the 2-3 config files they need.
-                  throw new InvalidCommandLineOptionException(
-                      "The parameter file cannot reference another parameter file " + line);
-                }
-                return true;
-              })
+          .filter(line -> {
+            if (isArgumentFile(line)) {
+              // This would in fact be quite tricky to get right.
+              // Although `@a.cfg` seems pretty clear, relative path, when errorprone is
+              // invoked from various tools (Maven, Gradle, IDEs), the concept becomes a lot
+              // fuzzier. I'm in folder `x`, call `mvn -f y`, with arg
+              // `@${project.basedir}/a.cfg`
+              // where would `@b.cfg` invoked in `a.cfg` be?
+              // Instead the user can explicitly specify the 2-3 config files they need.
+              throw new InvalidCommandLineOptionException(
+                  "The parameter file cannot reference another parameter file " + line);
+            }
+            return true;
+          })
           .collect(toImmutableList());
     } catch (IOException unused) {
       throw new InvalidCommandLineOptionException("Error loading parameters file " + fileName);
     }
   }
 
-  /**
-   * Pre-processes an argument list, replacing arguments of the form {@code @filename} by the lines
-   * read from the file.
-   */
+  /// Pre-processes an argument list, replacing arguments of the form `@filename` by the lines read
+  /// from the file.
   private static ImmutableList<String> preprocessArgs(Iterable<String> args) {
     ImmutableList.Builder<String> newArgs = ImmutableList.builder();
     for (String arg : args) {
@@ -485,14 +417,12 @@ public final class ErrorProneOptions {
     return newArgs.build();
   }
 
-  /**
-   * Given a list of command-line arguments, produce the corresponding {@link ErrorProneOptions}
-   * instance.
-   *
-   * @param args command-line arguments
-   * @return an {@link ErrorProneOptions} instance encapsulating the given arguments
-   * @throws InvalidCommandLineOptionException if an error-prone option is invalid
-   */
+  /// Given a list of command-line arguments, produce the corresponding [ErrorProneOptions]
+  /// instance.
+  ///
+  /// @param args command-line arguments
+  /// @return an [ErrorProneOptions] instance encapsulating the given arguments
+  /// @throws InvalidCommandLineOptionException if an error-prone option is invalid
   public static ErrorProneOptions processArgs(Iterable<String> args) {
     Preconditions.checkNotNull(args);
     ImmutableList.Builder<String> remainingArgs = ImmutableList.builder();
@@ -513,13 +443,19 @@ public final class ErrorProneOptions {
         case IGNORE_UNKNOWN_CHECKS_FLAG -> builder.setIgnoreUnknownChecks(true);
         case DISABLE_WARNINGS_IN_GENERATED_CODE_FLAG ->
             builder.setDisableWarningsInGeneratedCode(true);
-        case ERRORS_AS_WARNINGS_FLAG -> builder.setDropErrorsToWarnings(true);
-        case SUGGESTIONS_AS_WARNINGS_FLAG -> builder.setSuggestionsAsWarnings(true);
-        case ENABLE_ALL_CHECKS -> builder.setEnableAllChecksAsWarnings(true);
-        case DISABLE_ALL_CHECKS -> builder.setDisableAllChecks(true);
+        case ERRORS_AS_WARNINGS_FLAG ->
+            builder.addSeverityOverride(SeverityOverride.BulkOverride.ALL_ERRORS_AS_WARNINGS);
+        case SUGGESTIONS_AS_WARNINGS_FLAG ->
+            builder.addSeverityOverride(SeverityOverride.BulkOverride.ALL_SUGGESTIONS_AS_WARNINGS);
+        case ENABLE_ALL_CHECKS ->
+            builder.addSeverityOverride(
+                SeverityOverride.BulkOverride.ALL_DISABLED_CHECKS_AS_WARNINGS);
+        case DISABLE_ALL_CHECKS ->
+            builder.addSeverityOverride(SeverityOverride.BulkOverride.DISABLE_ALL_CHECKS);
         case COMPILING_TEST_ONLY_CODE -> builder.setTestOnlyTarget(true);
         case COMPILING_PUBLICLY_VISIBLE_CODE -> builder.setPubliclyVisibleTarget(true);
-        case DISABLE_ALL_WARNINGS -> builder.setDisableAllWarnings(true);
+        case DISABLE_ALL_WARNINGS ->
+            builder.addSeverityOverride(SeverityOverride.BulkOverride.DISABLE_ALL_WARNINGS);
         case PRINT_TIMINGS -> builder.setPrintTimings(true);
         case RECORD_TIMINGS -> builder.setRecordTimings(true);
         default -> {
@@ -545,31 +481,45 @@ public final class ErrorProneOptions {
               // Refaster rule, load from InputStream at file
               builder
                   .patchingOptionsBuilder()
-                  .customRefactorer(
-                      () -> {
-                        String path = remaining.substring("refaster:".length());
-                        try (InputStream in =
-                                Files.newInputStream(FileSystems.getDefault().getPath(path));
-                            ObjectInputStream ois =
-                                new ObjectInputStream(in) {
-                                  // Work around https://github.com/google/guava/issues/8693.
-                                  @Override
-                                  protected ObjectStreamClass readClassDescriptor()
-                                      throws IOException, ClassNotFoundException {
-                                    ObjectStreamClass desc = super.readClassDescriptor();
-                                    if (desc.getName()
-                                        .equals(ImmutableClassToInstanceMap.class.getName())) {
-                                      return ObjectStreamClass.lookup(
-                                          ImmutableClassToInstanceMap.class);
-                                    }
+                  .customRefactorer(() -> {
+                    String path = remaining.substring("refaster:".length());
+                    try (InputStream in =
+                            Files.newInputStream(FileSystems.getDefault().getPath(path));
+                        ObjectInputStream ois =
+                            new ObjectInputStream(in) {
+                              @Override
+                              protected ObjectStreamClass readClassDescriptor()
+                                  throws IOException, ClassNotFoundException {
+                                ObjectStreamClass desc = super.readClassDescriptor();
+                                // Work around https://github.com/google/guava/issues/8693.
+                                if (desc.getName()
+                                    .equals(ImmutableClassToInstanceMap.class.getName())) {
+                                  return ObjectStreamClass.lookup(
+                                      ImmutableClassToInstanceMap.class);
+                                }
+                                // Accommodate https://github.com/google/error-prone/pull/6430.
+                                if (desc.getName().startsWith("com.google.errorprone.refaster.")) {
+                                  ObjectStreamClass localDesc;
+                                  try {
+                                    localDesc = ObjectStreamClass.lookup(resolveClass(desc));
+                                  } catch (ClassNotFoundException e) {
                                     return desc;
                                   }
-                                }) {
-                          return (CodeTransformer) ois.readObject();
-                        } catch (IOException | ClassNotFoundException e) {
-                          throw new RuntimeException("Can't load Refaster rule from " + path, e);
-                        }
-                      });
+                                  if (localDesc != null
+                                      && desc.getSerialVersionUID()
+                                          != localDesc.getSerialVersionUID()
+                                      && fieldsMatch(desc, localDesc)) {
+                                    return localDesc;
+                                  }
+                                }
+                                return desc;
+                              }
+                            }) {
+                      return (CodeTransformer) ois.readObject();
+                    } catch (IOException | ClassNotFoundException e) {
+                      throw new RuntimeException("Can't load Refaster rule from " + path, e);
+                    }
+                  });
             } else {
               Iterable<String> checks =
                   Splitter.on(',').trimResults().omitEmptyStrings().split(remaining);
@@ -601,14 +551,28 @@ public final class ErrorProneOptions {
     return builder.build(remainingArgs.build());
   }
 
-  /**
-   * Given a list of command-line arguments, produce the corresponding {@link ErrorProneOptions}
-   * instance.
-   *
-   * @param args command-line arguments
-   * @return an {@link ErrorProneOptions} instance encapsulating the given arguments
-   * @throws InvalidCommandLineOptionException if an error-prone option is invalid
-   */
+  private static boolean fieldsMatch(ObjectStreamClass a, ObjectStreamClass b) {
+    ObjectStreamField[] aFields = a.getFields();
+    ObjectStreamField[] bFields = b.getFields();
+    if (aFields.length != bFields.length) {
+      return false;
+    }
+    for (int i = 0; i < aFields.length; i++) {
+      if (!aFields[i].getName().equals(bFields[i].getName())
+          || aFields[i].getTypeCode() != bFields[i].getTypeCode()
+          || !Objects.equals(aFields[i].getTypeString(), bFields[i].getTypeString())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Given a list of command-line arguments, produce the corresponding [ErrorProneOptions]
+  /// instance.
+  ///
+  /// @param args command-line arguments
+  /// @return an [ErrorProneOptions] instance encapsulating the given arguments
+  /// @throws InvalidCommandLineOptionException if an error-prone option is invalid
   public static ErrorProneOptions processArgs(String[] args) {
     Preconditions.checkNotNull(args);
     return processArgs(Arrays.asList(args));

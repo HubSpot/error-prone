@@ -21,7 +21,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/** Unit tests for {@link BadImport}. */
+/// Unit tests for [BadImport].
 @RunWith(JUnit4.class)
 public final class BadImportTest {
   private final CompilationTestHelper compilationTestHelper =
@@ -890,6 +890,109 @@ class BadImportPositiveCases {
               PrimitiveIterator.OfDouble doubleIterator;
               PrimitiveIterator.OfInt intIterator;
               PrimitiveIterator.OfLong longIterator;
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void recordComponentWithTypeUseAnnotation() {
+    refactoringTestHelper
+        .addInputLines(
+            "input/TypeUse.java",
+            """
+            package test;
+
+            import java.lang.annotation.ElementType;
+            import java.lang.annotation.Target;
+
+            @Target(ElementType.TYPE_USE)
+            @interface TypeUse {}
+            """)
+        .expectUnchanged()
+        .addInputLines(
+            "input/Outer.java",
+            """
+            package test;
+
+            public class Outer {
+              public enum Key {
+                A
+              }
+            }
+            """)
+        .expectUnchanged()
+        .addInputLines(
+            "input/Repro.java",
+            """
+            package test;
+
+            import java.util.Map;
+            import test.Outer.Key;
+
+            public record Repro(
+                @TypeUse Key key, @TypeUse Map<Key, String> map, Map<@TypeUse Key, String> annotatedArg) {}
+            """)
+        .addOutputLines(
+            "output/Repro.java",
+            """
+            package test;
+
+            import java.util.Map;
+
+            public record Repro(
+                Outer.@TypeUse Key key,
+                @TypeUse Map<Outer.Key, String> map,
+                Map<Outer.@TypeUse Key, String> annotatedArg) {}
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void recordCompactConstructorWithTypeUseAnnotation() {
+    refactoringTestHelper
+        .addInputLines(
+            "input/TypeUse.java",
+            """
+            package test;
+
+            import java.lang.annotation.ElementType;
+            import java.lang.annotation.Target;
+
+            @Target(ElementType.TYPE_USE)
+            @interface TypeUse {}
+            """)
+        .expectUnchanged()
+        .addInputLines(
+            "input/Outer.java",
+            """
+            package test;
+
+            public class Outer {
+              public enum Key {
+                A
+              }
+            }
+            """)
+        .expectUnchanged()
+        .addInputLines(
+            "input/Repro.java",
+            """
+            package test;
+
+            import test.Outer.Key;
+
+            public record Repro(@TypeUse Key key) {
+              public Repro {}
+            }
+            """)
+        .addOutputLines(
+            "output/Repro.java",
+            """
+            package test;
+
+            public record Repro(Outer.@TypeUse Key key) {
+              public Repro {}
             }
             """)
         .doTest();

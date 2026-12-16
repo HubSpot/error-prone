@@ -20,7 +20,6 @@ import static com.google.common.collect.Iterables.getLast;
 import static com.google.errorprone.BugPattern.SeverityLevel.ERROR;
 import static com.google.errorprone.fixes.SuggestedFixes.qualifyType;
 import static com.google.errorprone.matchers.Description.NO_MATCH;
-import static com.google.errorprone.suppliers.Suppliers.typeFromString;
 import static com.google.errorprone.util.ASTHelpers.getStartPosition;
 
 import com.google.errorprone.BugPattern;
@@ -29,7 +28,6 @@ import com.google.errorprone.bugpatterns.BugChecker.MethodTreeMatcher;
 import com.google.errorprone.fixes.SuggestedFix;
 import com.google.errorprone.matchers.Description;
 import com.google.errorprone.matchers.JUnitMatchers;
-import com.google.errorprone.suppliers.Supplier;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
@@ -47,7 +45,7 @@ import java.util.Collection;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(
     summary =
         "Using @Test(expected=...) is discouraged, since the test will pass if *any* statement in"
@@ -71,14 +69,12 @@ public class TestExceptionChecker extends BugChecker implements MethodTreeMatche
     return handleStatements(tree, state, expectedException, baseFix);
   }
 
-  /**
-   * Handle a method annotated with {@code @Test(expected=...}.
-   *
-   * @param tree the method
-   * @param state the visitor state
-   * @param expectedException the type of expected exception
-   * @param baseFix the base fix
-   */
+  /// Handle a method annotated with `@Test(expected=...`.
+  ///
+  /// @param tree the method
+  /// @param state the visitor state
+  /// @param expectedException the type of expected exception
+  /// @param baseFix the base fix
   private Description handleStatements(
       MethodTree tree, VisitorState state, JCExpression expectedException, SuggestedFix baseFix) {
     return describeMatch(
@@ -111,13 +107,11 @@ public class TestExceptionChecker extends BugChecker implements MethodTreeMatche
     return fix.build();
   }
 
-  /**
-   * Searches the annotation list for {@code @Test(expected=...)}. If found, deletes the exception
-   * attribute from the annotation, and returns its value.
-   */
+  /// Searches the annotation list for `@Test(expected=...)`. If found, deletes the exception
+  /// attribute from the annotation, and returns its value.
   private static @Nullable JCExpression deleteExpectedException(
       SuggestedFix.Builder fix, List<JCAnnotation> annotations, VisitorState state) {
-    Type testAnnotation = ORG_JUNIT_TEST.get(state);
+    Type testAnnotation = JUnitMatchers.JUNIT4_TEST_ANNOTATION.type(state);
     for (JCAnnotation annotationTree : annotations) {
       if (!ASTHelpers.isSameType(testAnnotation, annotationTree.type, state)) {
         continue;
@@ -144,7 +138,7 @@ public class TestExceptionChecker extends BugChecker implements MethodTreeMatche
     return null;
   }
 
-  /** Deletes an entry and its delimiter from a list. */
+  /// Deletes an entry and its delimiter from a list.
   private static void removeFromList(
       SuggestedFix.Builder fix, VisitorState state, List<? extends Tree> arguments, Tree tree) {
     int idx = arguments.indexOf(tree);
@@ -154,7 +148,4 @@ public class TestExceptionChecker extends BugChecker implements MethodTreeMatche
       fix.replace(getStartPosition(tree), getStartPosition(arguments.get(idx + 1)), "");
     }
   }
-
-  private static final Supplier<Type> ORG_JUNIT_TEST =
-      typeFromString(JUnitMatchers.JUNIT4_TEST_ANNOTATION);
 }

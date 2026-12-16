@@ -44,11 +44,9 @@ import com.sun.tools.javac.code.Type;
 import java.util.Optional;
 import javax.inject.Inject;
 
-/**
- * Flags {@code com.sun.source.tree.Tree#toString} usage in {@link BugChecker}s.
- *
- * @author bhagwani@google.com (Sumit Bhagwani)
- */
+/// Flags `com.sun.source.tree.Tree#toString` usage in [BugChecker]s.
+///
+/// @author bhagwani@google.com (Sumit Bhagwani)
 @BugPattern(
     summary =
         "Tree#toString shouldn't be used for Trees deriving from the code being compiled, as it"
@@ -114,10 +112,8 @@ public class TreeToString extends AbstractToString {
     return FindIdentifiers.findAllIdents(state).stream()
         .filter(s -> isSubtype(s.type, COM_GOOGLE_ERRORPRONE_VISITORSTATE.get(state), state))
         .findFirst()
-        .map(
-            s ->
-                SuggestedFix.replace(
-                    toStringCall, createStringReplacement(state, s, stringifiedExpr)));
+        .map(s ->
+            SuggestedFix.replace(toStringCall, createStringReplacement(state, s, stringifiedExpr)));
   }
 
   private static String createStringReplacement(

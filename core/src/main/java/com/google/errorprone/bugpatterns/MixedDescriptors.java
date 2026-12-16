@@ -18,9 +18,8 @@ package com.google.errorprone.bugpatterns;
 
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static com.google.errorprone.BugPattern.SeverityLevel.ERROR;
-import static com.google.errorprone.matchers.ProtobufMatchers.DESCRIPTOR_CLASS;
+import static com.google.errorprone.matchers.ProtobufMatchers.DESCRIPTOR;
 import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE;
-import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE_CLASS;
 import static com.google.errorprone.matchers.method.MethodMatchers.instanceMethod;
 import static com.google.errorprone.matchers.method.MethodMatchers.staticMethod;
 import static com.google.errorprone.util.ASTHelpers.enclosingPackage;
@@ -43,12 +42,9 @@ import com.sun.tools.javac.code.Symbol.VarSymbol;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * Checks for calls to {@code Descriptor#findFieldByNumber} with field numbers from a different
- * proto.
- *
- * @author ghm@google.com (Graeme Morgan)
- */
+/// Checks for calls to `Descriptor#findFieldByNumber` with field numbers from a different proto.
+///
+/// @author ghm@google.com (Graeme Morgan)
 @BugPattern(
     summary =
         "The field number passed into #findFieldByNumber belongs to a different proto"
@@ -57,10 +53,10 @@ import java.util.Optional;
 public final class MixedDescriptors extends BugChecker implements MethodInvocationTreeMatcher {
 
   private static final Matcher<ExpressionTree> GET_DESCRIPTOR =
-      staticMethod().onDescendantOf(MESSAGE_CLASS).named("getDescriptor");
+      staticMethod().onDescendantOf(MESSAGE).named("getDescriptor");
 
   private static final Matcher<ExpressionTree> FIND_FIELD =
-      instanceMethod().onDescendantOf(DESCRIPTOR_CLASS).named("findFieldByNumber");
+      instanceMethod().onDescendantOf(DESCRIPTOR).named("findFieldByNumber");
 
   @Override
   public Description matchMethodInvocation(MethodInvocationTree tree, VisitorState state) {
@@ -89,7 +85,7 @@ public final class MixedDescriptors extends BugChecker implements MethodInvocati
         : Description.NO_MATCH;
   }
 
-  /** Ignore packages specifically qualified as proto1 or proto2. */
+  /// Ignore packages specifically qualified as proto1 or proto2.
   private static boolean shouldConsider(TypeSymbol symbol) {
     String packge = enclosingPackage(symbol).toString();
     return !(packge.contains(".proto1api") || packge.contains(".proto2api"));

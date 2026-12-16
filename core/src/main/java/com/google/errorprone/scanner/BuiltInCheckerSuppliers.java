@@ -63,6 +63,7 @@ import com.google.errorprone.bugpatterns.BigDecimalEquals;
 import com.google.errorprone.bugpatterns.BigDecimalLiteralDouble;
 import com.google.errorprone.bugpatterns.BooleanLiteral;
 import com.google.errorprone.bugpatterns.BooleanParameter;
+import com.google.errorprone.bugpatterns.BootclasspathShadowing;
 import com.google.errorprone.bugpatterns.BoxedPrimitiveConstructor;
 import com.google.errorprone.bugpatterns.BoxedPrimitiveEquality;
 import com.google.errorprone.bugpatterns.BoxingComparator;
@@ -86,6 +87,7 @@ import com.google.errorprone.bugpatterns.ClassInitializationDeadlock;
 import com.google.errorprone.bugpatterns.ClassName;
 import com.google.errorprone.bugpatterns.ClassNamedLikeTypeParameter;
 import com.google.errorprone.bugpatterns.ClassNewInstance;
+import com.google.errorprone.bugpatterns.ClasspathShadowing;
 import com.google.errorprone.bugpatterns.ClosingStandardOutputStreams;
 import com.google.errorprone.bugpatterns.CollectionToArraySafeParameter;
 import com.google.errorprone.bugpatterns.CollectorShouldNotUseState;
@@ -116,6 +118,7 @@ import com.google.errorprone.bugpatterns.DeprecatedVariable;
 import com.google.errorprone.bugpatterns.DifferentNameButSame;
 import com.google.errorprone.bugpatterns.DirectInvocationOnMock;
 import com.google.errorprone.bugpatterns.DiscardedPostfixExpression;
+import com.google.errorprone.bugpatterns.DiscouragedHashKey;
 import com.google.errorprone.bugpatterns.DistinctVarargsChecker;
 import com.google.errorprone.bugpatterns.DoNotCallChecker;
 import com.google.errorprone.bugpatterns.DoNotCallSuggester;
@@ -675,10 +678,8 @@ import com.google.errorprone.bugpatterns.time.TimeUnitMismatch;
 import com.google.errorprone.bugpatterns.time.ZoneIdOfZ;
 import java.util.Arrays;
 
-/**
- * Static helper class that provides {@link ScannerSupplier}s and {@link BugChecker}s for the
- * built-in Error Prone checks, as opposed to plugin checks or checks used in tests.
- */
+/// Static helper class that provides [ScannerSupplier]s and [BugChecker]s for the built-in Error
+/// Prone checks, as opposed to plugin checks or checks used in tests.
 public final class BuiltInCheckerSuppliers {
   @SafeVarargs
   public static ImmutableSet<BugCheckerInfo> getSuppliers(Class<? extends BugChecker>... checkers) {
@@ -692,37 +693,29 @@ public final class BuiltInCheckerSuppliers {
         .collect(ImmutableSet.toImmutableSet());
   }
 
-  /** Returns a {@link ScannerSupplier} with all {@link BugChecker}s in Error Prone. */
+  /// Returns a [ScannerSupplier] with all [BugChecker]s in Error Prone.
   public static ScannerSupplier allChecks() {
     return ScannerSupplier.fromBugCheckerInfos(
         Iterables.concat(ENABLED_ERRORS, ENABLED_WARNINGS, DISABLED_CHECKS));
   }
 
-  /**
-   * Returns a {@link ScannerSupplier} with the {@link BugChecker}s that are in the ENABLED lists.
-   */
+  /// Returns a [ScannerSupplier] with the [BugChecker]s that are in the ENABLED lists.
   public static ScannerSupplier defaultChecks() {
     return allChecks()
         .filter(Predicates.or(Predicates.in(ENABLED_ERRORS), Predicates.in(ENABLED_WARNINGS)));
   }
 
-  /**
-   * Returns a {@link ScannerSupplier} with the {@link BugChecker}s that are in the ENABLED_ERRORS
-   * list.
-   */
+  /// Returns a [ScannerSupplier] with the [BugChecker]s that are in the ENABLED_ERRORS list.
   public static ScannerSupplier errorChecks() {
     return allChecks().filter(Predicates.in(ENABLED_ERRORS));
   }
 
-  /**
-   * Returns a {@link ScannerSupplier} with the {@link BugChecker}s that are in the ENABLED_WARNINGS
-   * list.
-   */
+  /// Returns a [ScannerSupplier] with the [BugChecker]s that are in the ENABLED_WARNINGS list.
   public static ScannerSupplier warningChecks() {
     return allChecks().filter(Predicates.in(ENABLED_WARNINGS));
   }
 
-  /** A list of all checks with severity ERROR that are on by default. */
+  /// A list of all checks with severity ERROR that are on by default.
   public static final ImmutableSet<BugCheckerInfo> ENABLED_ERRORS =
       getSuppliers(
           // keep-sorted start
@@ -916,7 +909,7 @@ public final class BuiltInCheckerSuppliers {
           // keep-sorted end
           );
 
-  /** A list of all checks with severity WARNING that are on by default. */
+  /// A list of all checks with severity WARNING that are on by default.
   public static final ImmutableSet<BugCheckerInfo> ENABLED_WARNINGS =
       getSuppliers(
           // keep-sorted start
@@ -975,6 +968,7 @@ public final class BuiltInCheckerSuppliers {
           DefaultPackage.class,
           DeprecatedVariable.class,
           DirectInvocationOnMock.class,
+          DiscouragedHashKey.class,
           DistinctVarargsChecker.class,
           DoNotCallSuggester.class,
           DoNotClaimAnnotations.class,
@@ -1232,7 +1226,7 @@ public final class BuiltInCheckerSuppliers {
           // keep-sorted end
           );
 
-  /** A list of all checks that are off by default. */
+  /// A list of all checks that are off by default.
   public static final ImmutableSet<BugCheckerInfo> DISABLED_CHECKS =
       getSuppliers(
           // keep-sorted start
@@ -1251,6 +1245,7 @@ public final class BuiltInCheckerSuppliers {
           BinderIdentityRestoredDangerously.class, // TODO: enable this by default.
           BindingToUnqualifiedCommonType.class,
           BooleanParameter.class,
+          BootclasspathShadowing.class,
           BuilderReturnThis.class,
           CanIgnoreReturnValueSuggester.class,
           CannotMockFinalClass.class,
@@ -1259,6 +1254,7 @@ public final class BuiltInCheckerSuppliers {
           CheckedExceptionNotThrown.class,
           ClassName.class,
           ClassNamedLikeTypeParameter.class,
+          ClasspathShadowing.class,
           ComparisonContractViolated.class,
           ConstantField.class,
           ConstantPatternCompile.class,

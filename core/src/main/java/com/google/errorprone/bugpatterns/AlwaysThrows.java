@@ -51,7 +51,7 @@ import java.util.function.Consumer;
 import javax.inject.Inject;
 import org.jspecify.annotations.Nullable;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(
     summary = "Statically detects calls that will always fail at runtime.",
     severity = ERROR)
@@ -263,11 +263,8 @@ public final class AlwaysThrows extends BugChecker implements MethodInvocationTr
             "This ImmutableMap construction will throw (or have known duplicates overwritten) due"
                 + " to duplicates: "
                 + repeatedKeys.stream()
-                    .map(
-                        k ->
-                            k instanceof VarSymbol varSymbol
-                                ? varSymbol.getSimpleName()
-                                : k.toString())
+                    .map(k ->
+                        k instanceof VarSymbol varSymbol ? varSymbol.getSimpleName() : k.toString())
                     .collect(toImmutableSet()))
         .build();
   }

@@ -41,9 +41,7 @@ import java.util.Set;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
 
-/**
- * @author alexeagle@google.com (Alex Eagle)
- */
+/// @author alexeagle@google.com (Alex Eagle)
 public class BugPatternIndexWriter {
 
   private record IndexEntry(boolean onByDefault, SeverityLevel severity) {
@@ -80,10 +78,8 @@ public class BugPatternIndexWriter {
 
     ImmutableList<Map<String, Object>> bugpatternData =
         Multimaps.asMap(sorted).entrySet().stream()
-            .map(
-                e ->
-                    ImmutableMap.of(
-                        "category", e.getKey().asCategoryHeader(), "checks", e.getValue()))
+            .map(e ->
+                ImmutableMap.of("category", e.getKey().asCategoryHeader(), "checks", e.getValue()))
             .collect(toImmutableList());
 
     templateData.put("bugpatterns", bugpatternData);

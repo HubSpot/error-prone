@@ -50,11 +50,9 @@ import java.util.Optional;
 import java.util.Set;
 import javax.lang.model.element.ElementKind;
 
-/**
- * Checks for {@code equals} implementations comparing non-corresponding fields.
- *
- * @author ghm@google.com (Graeme Morgan)
- */
+/// Checks for `equals` implementations comparing non-corresponding fields.
+///
+/// @author ghm@google.com (Graeme Morgan)
 @BugPattern(
     summary =
         "Comparing different pairs of fields/getters in an equals implementation is probably "
@@ -123,14 +121,13 @@ public final class EqualsWrongThing extends BugChecker implements MethodTreeMatc
         suspiciousComparisons.stream().map(ComparisonSite::pair).collect(toImmutableSet());
     suspiciousComparisons.stream()
         .filter(p -> !suspiciousPairs.contains(p.pair().reversed()))
-        .map(
-            c ->
-                buildDescription(c.tree())
-                    .setMessage(
-                        String.format(
-                            "Suspicious comparison between `%s` and `%s`",
-                            c.pair().lhs(), c.pair().rhs()))
-                    .build())
+        .map(c ->
+            buildDescription(c.tree())
+                .setMessage(
+                    String.format(
+                        "Suspicious comparison between `%s` and `%s`",
+                        c.pair().lhs(), c.pair().rhs()))
+                .build())
         .forEach(state::reportMatch);
     return NO_MATCH;
   }

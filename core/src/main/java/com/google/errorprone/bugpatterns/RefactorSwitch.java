@@ -22,6 +22,7 @@ import static com.google.errorprone.BugPattern.SeverityLevel.WARNING;
 import static com.google.errorprone.bugpatterns.SwitchUtils.KINDS_RETURN_OR_THROW;
 import static com.google.errorprone.bugpatterns.SwitchUtils.REMOVE_DEFAULT_CASE_SHORT_DESCRIPTION;
 import static com.google.errorprone.bugpatterns.SwitchUtils.analyzeCaseForNullAndDefault;
+import static com.google.errorprone.bugpatterns.SwitchUtils.deleteDeadCodeInAncestors;
 import static com.google.errorprone.bugpatterns.SwitchUtils.findCombinableVariableTree;
 import static com.google.errorprone.bugpatterns.SwitchUtils.getHandledEnumValues;
 import static com.google.errorprone.bugpatterns.SwitchUtils.getPrecedingStatementsInBlock;
@@ -39,12 +40,9 @@ import static com.google.errorprone.bugpatterns.SwitchUtils.renderVariableTreeFl
 import static com.google.errorprone.matchers.Description.NO_MATCH;
 import static com.google.errorprone.util.ASTHelpers.getStartPosition;
 import static com.google.errorprone.util.ASTHelpers.hasImplicitType;
-import static com.google.errorprone.util.Reachability.CanCompleteNormallyPatch.CANNOT_COMPLETE_NORMALLY_ANALYZE_INSIDE;
-import static com.google.errorprone.util.Reachability.CanCompleteNormallyPatch.CANNOT_COMPLETE_NORMALLY_SKIP_INSIDE;
 import static java.util.stream.Collectors.joining;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Range;
 import com.google.common.collect.Streams;
 import com.google.errorprone.BugPattern;
@@ -60,7 +58,6 @@ import com.google.errorprone.matchers.Description;
 import com.google.errorprone.util.ASTHelpers;
 import com.google.errorprone.util.ErrorProneComment;
 import com.google.errorprone.util.Reachability;
-import com.google.errorprone.util.Reachability.CanCompleteNormallyPatch;
 import com.google.errorprone.util.SourceVersion;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BlockTree;
@@ -82,7 +79,6 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.YieldTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
-import com.sun.source.util.TreeScanner;
 import com.sun.tools.javac.code.Type;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -90,19 +86,17 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import javax.inject.Inject;
-import org.jspecify.annotations.Nullable;
 
-/** Checks for refactorings that can be applied to simplify arrow switches. */
+/// Checks for refactorings that can be applied to simplify arrow switches.
 @BugPattern(severity = WARNING, summary = "This switch can be refactored to be more readable")
 public final class RefactorSwitch extends BugChecker
     implements SwitchTreeMatcher, SwitchExpressionTreeMatcher {
 
-  /** Default (negative) result for overall analysis. Note that the value is immutable. */
+  /// Default (negative) result for overall analysis. Note that the value is immutable.
   private static final AnalysisResult DEFAULT_ANALYSIS_RESULT =
       new AnalysisResult(ImmutableList.of());
 
@@ -159,11 +153,9 @@ public final class RefactorSwitch extends BugChecker
         : buildDescription(switchExpressionTree).addAllFixes(suggestedFixes).build();
   }
 
-  /**
-   * Analyzes a {@code SwitchTree}, and determines any possible findings and suggested fixes related
-   * to expression switches that can be made. Does not report any findings or suggested fixes up to
-   * the Error Prone framework.
-   */
+  /// Analyzes a `SwitchTree`, and determines any possible findings and suggested fixes related to
+  /// expression switches that can be made. Does not report any findings or suggested fixes up to
+  /// the Error Prone framework.
   private AnalysisResult analyzeSwitchTree(SwitchTree switchTree, VisitorState state) {
 
     // Don't convert switch within switch because findings may overlap
@@ -217,11 +209,9 @@ public final class RefactorSwitch extends BugChecker
 
     ImmutableList<Range<Integer>> caseRhsSourceCodeRanges =
         cases.stream()
-            .map(
-                caseTree ->
-                    Range.closedOpen(
-                        getStartPosition(caseTree.getBody()),
-                        state.getEndPosition(caseTree.getBody())))
+            .map(caseTree ->
+                Range.closedOpen(
+                    getStartPosition(caseTree.getBody()), state.getEndPosition(caseTree.getBody())))
             .collect(toImmutableList());
     // Has at least once case with a pattern
     boolean hasPattern =
@@ -267,7 +257,7 @@ public final class RefactorSwitch extends BugChecker
             // The conversion makes the code after the switch dead, so it must be deletable.  Decide
             // that now, by running the deletion on a fix that is then discarded, so that a
             // conversion that would have to be abandoned is never proposed.
-            && deleteDeadCodeInAncestors(switchTree, state, SuggestedFix.builder());
+            && deleteDeadCodeAfterReturnSwitch(switchTree, state, SuggestedFix.builder());
 
     ImmutableList<StatementTree> precedingStatements = getPrecedingStatementsInBlock(state);
     Optional<ExpressionTree> assignmentTarget =
@@ -330,11 +320,9 @@ public final class RefactorSwitch extends BugChecker
     return new AnalysisResult(ImmutableList.copyOf(convertibleFindings));
   }
 
-  /**
-   * Analyzes a {@code SwitchExpressionTree}, and determines any possible findings and suggested
-   * fixes related to expression switches that can be made. Does not report any findings or
-   * suggested fixes up to the Error Prone framework.
-   */
+  /// Analyzes a `SwitchExpressionTree`, and determines any possible findings and suggested fixes
+  /// related to expression switches that can be made. Does not report any findings or suggested
+  /// fixes up to the Error Prone framework.
   private AnalysisResult analyzeSwitchExpressionTree(
       SwitchExpressionTree switchTree, VisitorState state) {
     // Nothing to be done for an empty switch
@@ -375,11 +363,9 @@ public final class RefactorSwitch extends BugChecker
 
     ImmutableList<Range<Integer>> caseRhsSourceCodeRanges =
         cases.stream()
-            .map(
-                caseTree ->
-                    Range.closedOpen(
-                        getStartPosition(caseTree.getBody()),
-                        state.getEndPosition(caseTree.getBody())))
+            .map(caseTree ->
+                Range.closedOpen(
+                    getStartPosition(caseTree.getBody()), state.getEndPosition(caseTree.getBody())))
             .collect(toImmutableList());
 
     boolean hasDefault = cases.stream().anyMatch(ASTHelpers::isSwitchDefault);
@@ -403,7 +389,7 @@ public final class RefactorSwitch extends BugChecker
     return new AnalysisResult(ImmutableList.copyOf(convertibleFindings));
   }
 
-  /** Analyzes a single case for simplifications. */
+  /// Analyzes a single case for simplifications.
   private static boolean analyzeCaseForSimplify(
       ImmutableList<StatementTree> statements, CaseTree caseTree) {
     // Remove redundant braces
@@ -421,11 +407,9 @@ public final class RefactorSwitch extends BugChecker
     return false;
   }
 
-  /**
-   * Returns a map from return trees to the scope that they are returning from. Special case: when
-   * returning from the scope of the switch statement itself, the {@code switchTree} itself is used
-   * as a sentinel value (no attempt is made to identify the specific enclosing scope).
-   */
+  /// Returns a map from return trees to the scope that they are returning from. Special case: when
+  /// returning from the scope of the switch statement itself, the `switchTree` itself is used as a
+  /// sentinel value (no attempt is made to identify the specific enclosing scope).
   private static Map<Tree, Tree> analyzeReturnControlFlow(
       SwitchTree switchTree, VisitorState state) {
     ArrayDeque<Tree> returnScope = new ArrayDeque<>();
@@ -458,11 +442,9 @@ public final class RefactorSwitch extends BugChecker
     return result;
   }
 
-  /**
-   * Analyze a single {@code case} of a single {@code switch} statement to determine whether it is
-   * convertible to a return switch. The supplied {@code previousCaseQualifications} is updated and
-   * returned based on this analysis.
-   */
+  /// Analyze a single `case` of a single `switch` statement to determine whether it is convertible
+  /// to a return switch. The supplied `previousCaseQualifications` is updated and returned based on
+  /// this analysis.
   private static CaseQualifications analyzeCaseForReturnSwitch(
       CaseQualifications previousCaseQualifications, ImmutableList<StatementTree> statements) {
     // An empty RHS can't yield a value
@@ -494,11 +476,9 @@ public final class RefactorSwitch extends BugChecker
         : CaseQualifications.ALL_CASES_QUALIFY;
   }
 
-  /**
-   * Analyze a single {@code case} of a single {@code switch} statement to determine whether it is
-   * convertible to an assignment switch. The supplied {@code previousAssignmentSwitchAnalysisState}
-   * is updated and returned based on this analysis.
-   */
+  /// Analyze a single `case` of a single `switch` statement to determine whether it is convertible
+  /// to an assignment switch. The supplied `previousAssignmentSwitchAnalysisState` is updated and
+  /// returned based on this analysis.
   private static AssignmentSwitchAnalysisState analyzeCaseForAssignmentSwitch(
       AssignmentSwitchAnalysisState previousAssignmentSwitchAnalysisState,
       List<StatementTree> statements) {
@@ -598,10 +578,7 @@ public final class RefactorSwitch extends BugChecker
         assignmentTreeOptional.isEmpty() ? caseAssignmentTreeOptional : assignmentTreeOptional);
   }
 
-  /**
-   * Converts a switch that {@code return}s on each case, and is exhaustive, into a {@code return
-   * switch}.
-   */
+  /// Converts a switch that `return`s on each case, and is exhaustive, into a `return switch`.
   private static SuggestedFix convertToReturnSwitch(
       SwitchTree switchTree,
       VisitorState state,
@@ -641,7 +618,7 @@ public final class RefactorSwitch extends BugChecker
     // The transformed code can cause other existing code to become dead code.  So, we must analyze
     // and delete such dead code, otherwise the suggested autofix could fail to compile.
     // (`analyzeSwitchTree` only proposes this conversion if that deletion succeeds.)
-    deleteDeadCodeInAncestors(switchTree, state, suggestedFixBuilder);
+    deleteDeadCodeAfterReturnSwitch(switchTree, state, suggestedFixBuilder);
 
     if (removeDefault) {
       suggestedFixBuilder.setShortDescription(REMOVE_DEFAULT_CASE_SHORT_DESCRIPTION);
@@ -649,108 +626,27 @@ public final class RefactorSwitch extends BugChecker
     return suggestedFixBuilder.build();
   }
 
-  /**
-   * Deletes the code that becomes dead once {@code switchTree} is converted to a {@code return
-   * switch}, which cannot complete normally: the statements after the switch in its block, and in
-   * turn those after each enclosing statement that can then no longer complete normally either.
-   * Returns true if successful, or false if the conversion should be abandoned (in which case
-   * {@code suggestedFixBuilder} may hold some of the deletions and should be discarded).
-   */
+  /// Deletes the code that becomes dead once `switchTree` is converted to a `return switch`, which
+  /// cannot complete normally. Returns true if successful, or false if the conversion should be
+  /// abandoned (in which case `suggestedFixBuilder` may hold some of the deletions and should be
+  /// discarded).
   @CanIgnoreReturnValue
-  private static boolean deleteDeadCodeInAncestors(
+  private static boolean deleteDeadCodeAfterReturnSwitch(
       SwitchTree switchTree, VisitorState state, SuggestedFix.Builder suggestedFixBuilder) {
-    // `Reachability` sees only the original code, so the `return switch` is represented by the
-    // switch it will be built from.  That switch is given to `Reachability` as a patch that cannot
-    // complete normally, because the `return switch` cannot, but that is still analyzed inside, so
-    // that the jumps it contains are recorded.  Statements that are to be deleted are not analyzed
-    // inside, so that any jumps they contain are not recorded.  Every other statement is analyzed
-    // as written, so that a jump that survives the fix (such as a `break` before the switch, which
-    // still exits an enclosing loop) is recorded.
-    Set<Tree> deletedTrees = new HashSet<>();
-    // Search up the AST for enclosing statement blocks, marking any newly-dead code for deletion
-    // along the way.  (A colon-style `case` also holds statements directly, but no switch encloses
-    // this one: `analyzeSwitchTree` rejects a switch inside another switch.)
-    Tree childTree = state.getPath().getLeaf();
-    for (Tree tree : state.getPath().getParentPath()) {
-      if (tree instanceof BlockTree blockTree) {
-        List<? extends StatementTree> statements = blockTree.getStatements();
-        int indexInBlock = statements.indexOf(childTree);
-        ImmutableMap.Builder<Tree, CanCompleteNormallyPatch> patches = ImmutableMap.builder();
-        patches.put(switchTree, CANNOT_COMPLETE_NORMALLY_ANALYZE_INSIDE);
-        deletedTrees.forEach(
-            deletedTree -> patches.put(deletedTree, CANNOT_COMPLETE_NORMALLY_SKIP_INSIDE));
-        boolean nextStatementReachable =
-            Reachability.canCompleteNormally(statements.get(indexInBlock), patches.buildOrThrow());
-        // Everything after this statement in this block is about to be deleted, so accumulate it
-        // for the ancestors' analyses.  Only deleted statements are patched this way: a statement
-        // that survives must still be analyzed inside.
-        List<? extends StatementTree> deletedStatements =
-            statements.subList(indexInBlock + 1, statements.size());
-        deletedTrees.addAll(deletedStatements);
-        if (nextStatementReachable) {
-          break;
-        }
-
-        // If a next statement in this block exists, then it is not reachable.
-        if (!deletedStatements.isEmpty()) {
-          if (deletedStatements.stream().anyMatch(RefactorSwitch::hasSwitchInTree)) {
-            // This code is now unreachable, so leaving it in place would not compile, but it
-            // contains a switch that this check may rewrite under a separate finding whose fix
-            // would overlap this deletion.  Decline to convert instead.
-            return false;
-          }
-          int deletionStartPosition = state.getEndPosition(statements.get(indexInBlock));
-          int deletionEndPosition = state.getEndPosition(blockTree);
-          String deletedRegion =
-              state
-                  .getSourceCode()
-                  .subSequence(deletionStartPosition, deletionEndPosition)
-                  .toString();
-          // If the region we would delete looks interesting, bail out and just delete the orphaned
-          // statements.
-          if (deletedRegion.contains("LINT.")) {
-            deletedStatements.forEach(suggestedFixBuilder::delete);
-          } else {
-            // If the region doesn't seem to contain interesting comments, delete it along with
-            // comments: those comments are often just of the form "Unreachable code".
-            suggestedFixBuilder.replace(deletionStartPosition, deletionEndPosition, "}");
-          }
-        }
-      }
-      childTree = tree;
-    }
-    return true;
+    // A switch in the code that becomes dead may get a separate finding from this check, whose fix
+    // would overlap the deletion; then decline to convert.
+    return deleteDeadCodeInAncestors(
+        switchTree,
+        state,
+        suggestedFixBuilder,
+        /* numberPulledUp= */ 0,
+        /* declineIfDeleted= */ SwitchUtils::hasSwitchInTree);
   }
 
-  /** Returns whether {@code tree} contains a switch statement or switch expression. */
-  private static boolean hasSwitchInTree(Tree tree) {
-    return Objects.equals(
-        new TreeScanner<Boolean, Void>() {
-          @Override
-          public Boolean visitSwitch(SwitchTree switchTree, Void unused) {
-            return true;
-          }
-
-          @Override
-          public Boolean visitSwitchExpression(
-              SwitchExpressionTree switchExpressionTree, Void unused) {
-            return true;
-          }
-
-          @Override
-          public Boolean reduce(@Nullable Boolean left, @Nullable Boolean right) {
-            return Objects.equals(left, true) || Objects.equals(right, true);
-          }
-        }.scan(tree, null),
-        true);
-  }
-
-  /**
-   * Converts a single `yield` statement to a single expression within the {@code
-   * suggestedFixBuilder}, for example `case null -> {yield 0;}` would become `case null -> 0;`.
-   * Precondition: it must have been validated that this transformation is syntactically valid
-   * before invoking this method.
-   */
+  /// Converts a single `yield` statement to a single expression within the `suggestedFixBuilder`,
+  /// for example `case null -> {yield 0;}` would become `case null -> 0;`. Precondition: it must
+  /// have been validated that this transformation is syntactically valid before invoking this
+  /// method.
   private static void simplifySingleYieldStatement(
       YieldTree yieldStatement,
       VisitorState state,
@@ -801,10 +697,8 @@ public final class RefactorSwitch extends BugChecker
             + suffixBuilder);
   }
 
-  /**
-   * Transforms the RHS block of a case for a return switch. This involves replacing relevant
-   * `return`s with `yield`s, removing any redundant braces, and adjusting comments if needed.
-   */
+  /// Transforms the RHS block of a case for a return switch. This involves replacing relevant
+  /// `return`s with `yield`s, removing any redundant braces, and adjusting comments if needed.
   private static void transformCaseForReturnSwitch(
       SwitchTree switchTree,
       CaseTree caseTree,
@@ -911,11 +805,9 @@ public final class RefactorSwitch extends BugChecker
     }
   }
 
-  /**
-   * Transforms the supplied switch into an assignment switch (e.g. {@code x = switch ... ;}).
-   * Comments are preserved where possible. Precondition: the {@code AnalysisResult} must have
-   * deduced that this conversion is possible.
-   */
+  /// Transforms the supplied switch into an assignment switch (e.g. `x = switch ... ;`). Comments
+  /// are preserved where possible. Precondition: the `AnalysisResult` must have deduced that this
+  /// conversion is possible.
   private static SuggestedFix convertToAssignmentSwitch(
       SwitchTree switchTree,
       VisitorState state,
@@ -926,26 +818,25 @@ public final class RefactorSwitch extends BugChecker
 
     assignmentSwitchAnalysisResult
         .precedingVariableDeclaration()
-        .ifPresent(
-            variableTree -> {
-              suggestedFixBuilder.delete(variableTree);
+        .ifPresent(variableTree -> {
+          suggestedFixBuilder.delete(variableTree);
 
-              lhsBuilder.append(
-                  Streams.concat(
-                          renderVariableTreeComments(variableTree, state).stream(),
-                          renderVariableTreeAnnotations(variableTree, state).stream(),
-                          Stream.of(renderVariableTreeFlags(variableTree)))
-                      .collect(joining("\n")));
+          lhsBuilder.append(
+              Streams.concat(
+                      renderVariableTreeComments(variableTree, state).stream(),
+                      renderVariableTreeAnnotations(variableTree, state).stream(),
+                      Stream.of(renderVariableTreeFlags(variableTree)))
+                  .collect(joining("\n")));
 
-              // Local variables declared with "var" must unfortunately be handled as a special case
-              // because getSourceForNode() returns null for the source code of a "var" declaration.
-              String sourceForType =
-                  hasImplicitType(variableTree, state)
-                      ? "var"
-                      : state.getSourceForNode(variableTree.getType());
+          // Local variables declared with "var" must unfortunately be handled as a special case
+          // because getSourceForNode() returns null for the source code of a "var" declaration.
+          String sourceForType =
+              hasImplicitType(variableTree, state)
+                  ? "var"
+                  : state.getSourceForNode(variableTree.getType());
 
-              lhsBuilder.append(sourceForType).append(" ");
-            });
+          lhsBuilder.append(sourceForType).append(" ");
+        });
 
     lhsBuilder
         .append(
@@ -997,19 +888,18 @@ public final class RefactorSwitch extends BugChecker
       StringBuilder replacementBuilder = new StringBuilder();
 
       // Invariant: treeOptional always present
-      treeOptional.ifPresent(
-          tree -> {
-            ImmutableList<ErrorProneComment> orphanedComments =
-                computeOrphanedComments(
-                    allComments,
-                    caseRhsSourceCodeRange,
-                    Range.closedOpen(getStartPosition(tree), state.getEndPosition(tree)));
-            String renderedOrphans = renderComments(orphanedComments);
-            if (!renderedOrphans.isEmpty()) {
-              replacementBuilder.append("\n").append(renderedOrphans).append("\n");
-            }
-            replacementBuilder.append(state.getSourceForNode(tree));
-          });
+      treeOptional.ifPresent(tree -> {
+        ImmutableList<ErrorProneComment> orphanedComments =
+            computeOrphanedComments(
+                allComments,
+                caseRhsSourceCodeRange,
+                Range.closedOpen(getStartPosition(tree), state.getEndPosition(tree)));
+        String renderedOrphans = renderComments(orphanedComments);
+        if (!renderedOrphans.isEmpty()) {
+          replacementBuilder.append("\n").append(renderedOrphans).append("\n");
+        }
+        replacementBuilder.append(state.getSourceForNode(tree));
+      });
 
       if (addSemicolonSuffix) {
         replacementBuilder.append(";");
@@ -1035,10 +925,8 @@ public final class RefactorSwitch extends BugChecker
     return suggestedFixBuilder.build();
   }
 
-  /**
-   * Converts a switch statement to a simplified form. Where possible, a single suggested fix will
-   * contain multiple simplifications.
-   */
+  /// Converts a switch statement to a simplified form. Where possible, a single suggested fix will
+  /// contain multiple simplifications.
   private static SuggestedFix convertToSimplifiedCommon(
       List<? extends CaseTree> cases, VisitorState state, boolean removeDefault) {
 
@@ -1142,15 +1030,13 @@ public final class RefactorSwitch extends BugChecker
     return suggestedFixBuilder.build();
   }
 
-  /** Returns a range that encloses the given comment, offset by the given start position. */
+  /// Returns a range that encloses the given comment, offset by the given start position.
   private static Range<Integer> buildCommentRange(ErrorProneComment comment) {
     return Range.closedOpen(comment.getPos(), comment.getEndPos());
   }
 
-  /**
-   * Returns the comments that are within the case's RHS source code range but outside the printed
-   * range for the RHS.
-   */
+  /// Returns the comments that are within the case's RHS source code range but outside the printed
+  /// range for the RHS.
   private static ImmutableList<ErrorProneComment> computeOrphanedComments(
       ImmutableList<ErrorProneComment> allComments,
       Range<Integer> caseRhsSourceCodeRange,

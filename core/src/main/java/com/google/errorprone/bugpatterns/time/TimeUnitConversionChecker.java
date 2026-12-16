@@ -20,7 +20,6 @@ import static com.google.errorprone.matchers.Matchers.instanceMethod;
 
 import com.google.common.base.Enums;
 import com.google.common.base.Optional;
-import com.google.common.primitives.Longs;
 import com.google.errorprone.BugPattern;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker;
@@ -35,7 +34,7 @@ import com.sun.source.tree.Tree;
 import com.sun.tools.javac.code.Symbol;
 import java.util.concurrent.TimeUnit;
 
-/** Check for problematic or suspicious TimeUnit conversion calls. */
+/// Check for problematic or suspicious TimeUnit conversion calls.
 @BugPattern(
     summary =
         "This TimeUnit conversion looks buggy: converting from a smaller unit to a larger unit "
@@ -88,13 +87,13 @@ public final class TimeUnitConversionChecker extends BugChecker
     TimeUnit convertTo = methodNameToTimeUnit(methodName);
     ExpressionTree arg0 = tree.getArguments().getFirst();
 
-    // if we have a constant and can Long-parse it...
-    Long constant = Longs.tryParse(String.valueOf(state.getSourceForNode(arg0)));
+    Number constant = ASTHelpers.constValue(arg0, Number.class);
     if (constant != null) {
-      long converted = invokeConversion(receiver.get(), methodName, constant);
+      long value = constant.longValue();
+      long converted = invokeConversion(receiver.get(), methodName, value);
 
       // ... and the conversion results in 0 or 1, just inline it!
-      if (converted == 0 || converted == 1 || constant == converted) {
+      if (converted == 0 || converted == 1 || value == converted) {
         SuggestedFix fix = replaceTreeWith(tree, convertTo, converted + "L");
         return describeMatch(tree, fix);
       }

@@ -35,9 +35,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.invoke.VarHandle;
 
-/**
- * A compatibility wrapper around {@code EndPosTable}.
- */
+/// A compatibility wrapper around `EndPosTable`.
 public interface ErrorProneEndPosTable {
 
   @Nullable MethodHandle GET_END_POS_HANDLE = getEndPosMethodHandle();
@@ -116,17 +114,8 @@ public interface ErrorProneEndPosTable {
   }
 
   static ErrorProneEndPosTable create(CompilationUnitTree unit) {
-    MethodHandle getEndPosition =
-        MethodHandles.insertArguments(GET_END_POS_WITH_UNIT_HANDLE, 1, unit);
-    return pos -> {
-      requireNonNull(pos);
-      try {
-        return (int) getEndPosition.invokeExact(pos);
-      } catch (Throwable e) {
-        Throwables.throwIfUnchecked(e);
-        throw new AssertionError(e);
-      }
-    };
+    JCCompilationUnit compilationUnit = (JCCompilationUnit) unit;
+    return pos -> getEndPosition(pos, compilationUnit);
   }
 
   default int getEndPosition(Tree tree) {
@@ -148,6 +137,12 @@ public interface ErrorProneEndPosTable {
   }
 
   static int getEndPosition(JCDiagnostic.DiagnosticPosition pos, CompilationUnitTree unit) {
-    return create(unit).getEndPosition(pos);
+    requireNonNull(pos);
+    try {
+      return (int) GET_END_POS_WITH_UNIT_HANDLE.invokeExact(pos, (JCCompilationUnit) unit);
+    } catch (Throwable e) {
+      Throwables.throwIfUnchecked(e);
+      throw new AssertionError(e);
+    }
   }
 }

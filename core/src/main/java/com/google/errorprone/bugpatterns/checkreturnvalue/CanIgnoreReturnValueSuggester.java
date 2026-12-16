@@ -17,9 +17,14 @@
 package com.google.errorprone.bugpatterns.checkreturnvalue;
 
 import static com.google.common.base.MoreObjects.firstNonNull;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static com.google.errorprone.BugPattern.SeverityLevel.WARNING;
 import static com.google.errorprone.fixes.SuggestedFixes.qualifyType;
+import static com.google.errorprone.matchers.InjectMatchers.DAGGER_COMPONENT_BUILDER_ANNOTATION;
+import static com.google.errorprone.matchers.InjectMatchers.DAGGER_PRODUCTION_COMPONENT_BUILDER_ANNOTATION;
+import static com.google.errorprone.matchers.InjectMatchers.DAGGER_PRODUCTION_SUBCOMPONENT_BUILDER_ANNOTATION;
+import static com.google.errorprone.matchers.InjectMatchers.DAGGER_SUBCOMPONENT_BUILDER_ANNOTATION;
 import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE_LITE_BUILDER;
 import static com.google.errorprone.util.ASTHelpers.getAnnotationWithSimpleName;
 import static com.google.errorprone.util.ASTHelpers.getReceiver;
@@ -40,8 +45,9 @@ import static com.google.errorprone.util.AnnotationNames.CAN_IGNORE_RETURN_VALUE
 import static com.google.errorprone.util.AnnotationNames.IMMUTABLE_ANNOTATION;
 
 import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Sets;
+import com.google.common.collect.Streams;
 import com.google.errorprone.BugPattern;
+import com.google.errorprone.ClassName;
 import com.google.errorprone.ErrorProneFlags;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker;
@@ -71,11 +77,9 @@ import java.util.HashSet;
 import java.util.Set;
 import javax.inject.Inject;
 
-/**
- * Checker that recommends annotating a method with {@code @CanIgnoreReturnValue} if the method
- * returns {@code this}, returns an effectively final input param, or if it looks like a builder
- * method (that is likely to return {@code this}).
- */
+/// Checker that recommends annotating a method with `@CanIgnoreReturnValue` if the method returns
+/// `this`, returns an effectively final input param, or if it looks like a builder method (that is
+/// likely to return `this`).
 @BugPattern(
     summary =
         "Methods that always return 'this' (or return an input parameter) should be annotated with"
@@ -85,35 +89,38 @@ public final class CanIgnoreReturnValueSuggester extends BugChecker implements M
 
   private static final String CRV_SIMPLE_NAME = "CheckReturnValue";
   private static final String CIRV_SIMPLE_NAME = "CanIgnoreReturnValue";
-  private static final ImmutableSet<String> EXEMPTING_METHOD_ANNOTATIONS =
+  private static final ImmutableSet<ClassName> EXEMPTING_METHOD_ANNOTATIONS =
       ImmutableSet.of(AFTER_TEMPLATE_ANNOTATION);
 
-  private static final ImmutableSet<String> EXEMPTING_CLASS_ANNOTATIONS =
+  private static final ImmutableSet<ClassName> EXEMPTING_CLASS_ANNOTATIONS =
       ImmutableSet.of(
           // keep-sorted start
-          "dagger.Component.Builder",
-          "dagger.Subcomponent.Builder",
-          "dagger.producers.ProductionComponent.Builder",
-          "dagger.producers.ProductionSubcomponent.Builder",
           AUTO_BUILDER_ANNOTATION,
-          AUTO_VALUE_BUILDER_ANNOTATION
+          AUTO_VALUE_BUILDER_ANNOTATION,
+          DAGGER_COMPONENT_BUILDER_ANNOTATION,
+          DAGGER_PRODUCTION_COMPONENT_BUILDER_ANNOTATION,
+          DAGGER_PRODUCTION_SUBCOMPONENT_BUILDER_ANNOTATION,
+          DAGGER_SUBCOMPONENT_BUILDER_ANNOTATION
           // keep-sorted end
           );
 
   private static final ImmutableSet<String> BANNED_METHOD_PREFIXES =
       ImmutableSet.of("get", "is", "has", "new", "clone", "copy");
 
-  private final ImmutableSet<String> exemptingMethodAnnotations;
+  private final ImmutableSet<ClassName> exemptingMethodAnnotations;
 
   private final WellKnownKeep wellKnownKeep;
 
   @Inject
   CanIgnoreReturnValueSuggester(ErrorProneFlags errorProneFlags, WellKnownKeep wellKnownKeep) {
     this.exemptingMethodAnnotations =
-        Sets.union(
-                EXEMPTING_METHOD_ANNOTATIONS,
-                errorProneFlags.getSetOrEmpty("CanIgnoreReturnValue:ExemptingMethodAnnotations"))
-            .immutableCopy();
+        Streams.concat(
+                EXEMPTING_METHOD_ANNOTATIONS.stream(),
+                errorProneFlags
+                    .getSetOrEmpty("CanIgnoreReturnValue:ExemptingMethodAnnotations")
+                    .stream()
+                    .map(ClassName::of))
+            .collect(toImmutableSet());
     this.wellKnownKeep = wellKnownKeep;
   }
 
@@ -228,7 +235,7 @@ public final class CanIgnoreReturnValueSuggester extends BugChecker implements M
 
     // TODO(kak): use ResultEvaluator instead of duplicating logic
     if (isAbstract(methodSymbol)) {
-      for (String annotation : EXEMPTING_CLASS_ANNOTATIONS) {
+      for (ClassName annotation : EXEMPTING_CLASS_ANNOTATIONS) {
         if (hasAnnotation(methodSymbol.owner, annotation, state)) {
           return true;
         }
@@ -262,7 +269,7 @@ public final class CanIgnoreReturnValueSuggester extends BugChecker implements M
     return false;
   }
 
-  /** Returns whether or not the given {@link ReturnTree} returns exactly {@code this}. */
+  /// Returns whether or not the given [ReturnTree] returns exactly `this`.
   private static boolean returnsThisOrSelf(ReturnTree returnTree) {
     return maybeCastThis(returnTree.getExpression());
   }

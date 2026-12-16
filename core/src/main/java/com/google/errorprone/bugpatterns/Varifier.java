@@ -47,7 +47,7 @@ import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import java.util.regex.Pattern;
 import javax.lang.model.element.TypeElement;
 
-/** Converts some local variables to use {@code var}. */
+/// Converts some local variables to use `var`.
 @BugPattern(severity = WARNING, summary = "Consider using `var` here to avoid boilerplate.")
 public final class Varifier extends BugChecker implements VariableTreeMatcher {
   private static final Matcher<ExpressionTree> BUILD_METHOD =
@@ -109,18 +109,17 @@ public final class Varifier extends BugChecker implements VariableTreeMatcher {
     // (but not Bar bar = Foo.builder()...build())
     if (BUILD_METHOD.matches(initializer, state)
         && streamReceivers(initializer)
-            .anyMatch(
-                t -> {
-                  if (!BUILDER_FACTORY.matches(t, state)) {
-                    return false;
-                  }
-                  if (t instanceof NewClassTree) {
-                    var enclosing = getSymbol(t).owner.getEnclosingElement();
-                    return enclosing instanceof TypeElement
-                        && isSameType(enclosing.asType(), getType(tree.getType()), state);
-                  }
-                  return isSameType(getReceiverType(t), getType(tree.getType()), state);
-                })) {
+            .anyMatch(t -> {
+              if (!BUILDER_FACTORY.matches(t, state)) {
+                return false;
+              }
+              if (t instanceof NewClassTree) {
+                var enclosing = getSymbol(t).owner.getEnclosingElement();
+                return enclosing instanceof TypeElement
+                    && isSameType(enclosing.asType(), getType(tree.getType()), state);
+              }
+              return isSameType(getReceiverType(t), getType(tree.getType()), state);
+            })) {
       return fix(tree);
     }
     // Foo foo = Foo.createFoo(..);

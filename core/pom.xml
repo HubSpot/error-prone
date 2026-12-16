@@ -21,7 +21,7 @@
   <parent>
     <groupId>com.google.errorprone</groupId>
     <artifactId>error_prone_parent</artifactId>
-    <version>2.52.0</version>
+    <version>2.54.0</version>
   </parent>
 
   <name>error-prone library</name>
@@ -67,6 +67,18 @@
       <groupId>com.google.googlejavaformat</groupId>
       <artifactId>google-java-format</artifactId>
       <version>${google-java-format.version}</version>
+    </dependency>
+    <dependency>
+      <!-- BSD 2-clause -->
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
+    <dependency>
+      <!-- BSD 2-clause -->
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark-ext-gfm-tables</artifactId>
+      <version>${commonmark.version}</version>
     </dependency>
     <dependency>
       <!-- MIT -->
@@ -304,7 +316,7 @@
       <!-- Apache 2.0 -->
       <groupId>joda-time</groupId>
       <artifactId>joda-time</artifactId>
-      <version>2.15.0</version>
+      <version>2.15.1</version>
       <scope>test</scope>
     </dependency>
 
@@ -370,7 +382,7 @@
       <!-- MIT -->
       <groupId>org.checkerframework</groupId>
       <artifactId>checker-qual</artifactId>
-      <version>4.3.1</version>
+      <version>4.4.0</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -437,6 +449,8 @@
                   <include>com.google.protobuf:protobuf-java</include>
                   <include>javax.inject:javax.inject</include>
                   <include>com.google.googlejavaformat:google-java-format</include>
+                  <include>org.commonmark:commonmark</include>
+                  <include>org.commonmark:commonmark-ext-gfm-tables</include>
                   <include>org.jspecify:jspecify</include>
                   <include>org.safere:safere</include>
                   <include>org.yaml:snakeyaml</include>

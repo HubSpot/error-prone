@@ -21,6 +21,7 @@ import com.google.common.base.Function;
 import com.google.common.collect.ContiguousSet;
 import com.google.common.collect.DiscreteDomain;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Range;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.ClassTree;
@@ -34,13 +35,13 @@ import com.sun.tools.javac.tree.JCTree.JCClassDecl;
 import com.sun.tools.javac.util.List;
 import javax.lang.model.element.Name;
 
-/**
- * {@code UTree} representation of a {@code ClassTree} for anonymous inner class matching.
- *
- * @author lowasser@google.com (Louis Wasserman)
- */
+/// `UTree` representation of a `ClassTree` for anonymous inner class matching.
+///
+/// @author lowasser@google.com (Louis Wasserman)
 @AutoValue
 abstract class UClassDecl extends USimpleStatement implements ClassTree {
+  private static final long serialVersionUID = 0;
+
   public static UClassDecl create(UMethodDecl... members) {
     return create(ImmutableList.copyOf(members));
   }
@@ -70,36 +71,35 @@ abstract class UClassDecl extends USimpleStatement implements ClassTree {
           Choice.from(
               ContiguousSet.create(
                   Range.closedOpen(0, currentMembers.size()), DiscreteDomain.integers()));
-      return methodChoice.flatMap(
-          (Integer i) -> {
-            ImmutableList<UMethodDecl> remainingMembers =
-                ImmutableList.<UMethodDecl>builder()
-                    .addAll(currentMembers.subList(0, i))
-                    .addAll(currentMembers.subList(i + 1, currentMembers.size()))
-                    .build();
-            UMethodDecl chosenMethod = currentMembers.get(i);
-            Unifier unifier = state.unifier().fork();
-            /*
-             * If multiple methods use the same parameter name, preserve the last parameter
-             * name from the target code.  For example, given a @BeforeTemplate with
-             *
-             *    int get(int index) {...}
-             *    int set(int index, int value) {...}
-             *
-             * and target code with the lines
-             *
-             *    int get(int i) {...}
-             *    int set(int j) {...}
-             *
-             * then use "j" in place of index in the @AfterTemplates.
-             */
-            for (UVariableDecl param : chosenMethod.getParameters()) {
-              unifier.clearBinding(param.key());
-            }
-            return chosenMethod
-                .unify(tree, unifier)
-                .map(UnifierWithRemainingMembers.withRemaining(remainingMembers));
-          });
+      return methodChoice.flatMap((Integer i) -> {
+        ImmutableList<UMethodDecl> remainingMembers =
+            ImmutableList.<UMethodDecl>builder()
+                .addAll(currentMembers.subList(0, i))
+                .addAll(currentMembers.subList(i + 1, currentMembers.size()))
+                .build();
+        UMethodDecl chosenMethod = currentMembers.get(i);
+        Unifier unifier = state.unifier().fork();
+        /*
+         * If multiple methods use the same parameter name, preserve the last parameter
+         * name from the target code.  For example, given a @BeforeTemplate with
+         *
+         *    int get(int index) {...}
+         *    int set(int index, int value) {...}
+         *
+         * and target code with the lines
+         *
+         *    int get(int i) {...}
+         *    int set(int j) {...}
+         *
+         * then use "j" in place of index in the @AfterTemplates.
+         */
+        for (UVariableDecl param : chosenMethod.getParameters()) {
+          unifier.clearBinding(param.key());
+        }
+        return chosenMethod
+            .unify(tree, unifier)
+            .map(UnifierWithRemainingMembers.withRemaining(remainingMembers));
+      });
     };
   }
 
@@ -118,6 +118,14 @@ abstract class UClassDecl extends USimpleStatement implements ClassTree {
     return path.filter(s -> s.remainingMembers().isEmpty())
         .map(UnifierWithRemainingMembers::unifier);
   }
+
+  @Override
+  void collectRequirements(ImmutableMap<String, UType> argTypes, TemplateRequirements out) {
+    collectRequirements(getMembers(), argTypes, out);
+  }
+
+  // Inherits null requiredStatementKind(): ClassTree matches
+  // CLASS/INTERFACE/ENUM/RECORD/ANNOTATION_TYPE.
 
   @Override
   public JCClassDecl inline(Inliner inliner) throws CouldNotResolveImportException {

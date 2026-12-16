@@ -28,6 +28,7 @@ import static com.google.errorprone.util.ASTHelpers.enclosingClass;
 import static com.google.errorprone.util.ASTHelpers.enclosingPackage;
 import static com.google.errorprone.util.ASTHelpers.getSymbol;
 import static com.google.errorprone.util.ASTHelpers.getType;
+import static com.google.errorprone.util.ASTHelpers.hasClassName;
 import static com.google.errorprone.util.ASTHelpers.isSameType;
 import static com.google.errorprone.util.AnnotationNames.NULL_MARKED_ANNOTATION;
 import static com.google.errorprone.util.AnnotationNames.NULL_UNMARKED_ANNOTATION;
@@ -66,7 +67,7 @@ import java.util.stream.Stream;
 import javax.inject.Inject;
 import javax.lang.model.type.TypeMirror;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(summary = "Null is not permitted for this parameter.", severity = ERROR)
 public final class NullArgumentForNonNullParameter extends BugChecker
     implements MethodInvocationTreeMatcher, NewClassTreeMatcher {
@@ -78,17 +79,14 @@ public final class NullArgumentForNonNullParameter extends BugChecker
   private static final Supplier<Name> FOR_CLASS_NAME = memoize(state -> state.getName("forClass"));
   private static final ClassName PROTO_NONNULL_API_NAME =
       ClassName.of("com.google.protobuf.Internal$ProtoNonnullApi");
-  private static final ClassName NULL_MARKED_NAME = ClassName.of(NULL_MARKED_ANNOTATION);
-  private static final ClassName NULL_UNMARKED_NAME = ClassName.of(NULL_UNMARKED_ANNOTATION);
   private static final Supplier<ImmutableSet<Name>> NULL_MARKED_PACKAGES_WE_TRUST =
-      memoize(
-          state ->
-              stream(
-                      new String[] {
-                        "com.google.common",
-                      })
-                  .map(state::getName)
-                  .collect(toImmutableSet()));
+      memoize(state ->
+          stream(
+                  new String[] {
+                    "com.google.common",
+                  })
+              .map(state::getName)
+              .collect(toImmutableSet()));
 
   private final boolean beingConservative;
 
@@ -310,8 +308,8 @@ public final class NullArgumentForNonNullParameter extends BugChecker
       }
       // https://jspecify.dev/docs/spec/#null-marked-scope
       // TODO(cpovirk): Including handling of @kotlin.Metadata.
-      boolean marked = hasDirectAnnotation(sym, NULL_MARKED_NAME, state);
-      boolean unmarked = hasDirectAnnotation(sym, NULL_UNMARKED_NAME, state);
+      boolean marked = hasDirectAnnotation(sym, NULL_MARKED_ANNOTATION, state);
+      boolean unmarked = hasDirectAnnotation(sym, NULL_UNMARKED_ANNOTATION, state);
       if (marked && !unmarked && weTrustNullMarkedOn(sym, state)) {
         return true;
       }
@@ -330,7 +328,7 @@ public final class NullArgumentForNonNullParameter extends BugChecker
    */
   private static boolean hasDirectAnnotation(Symbol sym, ClassName name, VisitorState state) {
     return sym.getAnnotationMirrors().stream()
-        .anyMatch(a -> asElement(a).flatName().equals(name.binaryName(state)));
+        .anyMatch(a -> hasClassName(asElement(a), name, state));
   }
 
   private boolean weTrustNullMarkedOn(Symbol sym, VisitorState state) {

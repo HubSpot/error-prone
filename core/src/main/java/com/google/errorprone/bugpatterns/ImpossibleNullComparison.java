@@ -23,6 +23,7 @@ import static com.google.errorprone.matchers.Matchers.allOf;
 import static com.google.errorprone.matchers.Matchers.anyOf;
 import static com.google.errorprone.matchers.Matchers.instanceMethod;
 import static com.google.errorprone.matchers.Matchers.receiverOfInvocation;
+import static com.google.errorprone.matchers.Matchers.staticEqualsInvocation;
 import static com.google.errorprone.matchers.Matchers.staticMethod;
 import static com.google.errorprone.matchers.ProtobufMatchers.EXTENDABLE_MESSAGE;
 import static com.google.errorprone.matchers.ProtobufMatchers.EXTENDABLE_MESSAGE_LITE;
@@ -87,7 +88,7 @@ import java.util.Set;
 import javax.inject.Inject;
 import org.jspecify.annotations.Nullable;
 
-/** Matches comparison of proto fields to {@code null}. */
+/// Matches comparison of proto fields to `null`.
 @BugPattern(
     summary = "This value cannot be null, and comparing it to null may be misleading.",
     name = "ImpossibleNullComparison",
@@ -149,15 +150,27 @@ public final class ImpossibleNullComparison extends BugChecker
           staticMethod().onClass("java.util.Optional").named("ofNullable"),
           staticMethod().onClass("com.google.common.base.Optional").named("fromNullable"));
 
+  private static final Matcher<ExpressionTree> OBJECTS_IS_NULL =
+      staticMethod()
+          .onClass("java.util.Objects")
+          .named("isNull")
+          .withParameters("java.lang.Object");
+
+  private static final Matcher<ExpressionTree> OBJECTS_NON_NULL =
+      staticMethod()
+          .onClass("java.util.Objects")
+          .named("nonNull")
+          .withParameters("java.lang.Object");
+
   private static boolean isNull(ExpressionTree tree) {
     return tree.getKind() == Kind.NULL_LITERAL;
   }
 
-  /** Matcher for generated protobufs (legacy message-only behavior). */
+  /// Matcher for generated protobufs (legacy message-only behavior).
   private static final Matcher<ExpressionTree> PROTO_RECEIVER_LEGACY =
       instanceMethod().onDescendantOfAny(GENERATED_MESSAGE_LITE, GENERATED_MESSAGE);
 
-  /** Matcher for generated protobufs and builders/OrBuilders. */
+  /// Matcher for generated protobufs and builders/OrBuilders.
   private static final Matcher<ExpressionTree> PROTO_RECEIVER_OR_BUILDER =
       instanceMethod()
           .onDescendantOfAny(MESSAGE_LITE_OR_BUILDER, GENERATED_MESSAGE, GENERATED_MESSAGE_LITE);
@@ -256,10 +269,9 @@ public final class ImpossibleNullComparison extends BugChecker
             .findFirst()
             // We're not using the fixer, just using it to see if there's a problem.
             .filter(unused -> getFixer(withoutParens, subState).isPresent())
-            .ifPresent(
-                e ->
-                    // NOTE: This fix is possibly too big: you can write `case null, default ->`.
-                    state.reportMatch(describeMatch(caseTree, SuggestedFix.delete(caseTree))));
+            .ifPresent(e ->
+                // NOTE: This fix is possibly too big: you can write `case null, default ->`.
+                state.reportMatch(describeMatch(caseTree, SuggestedFix.delete(caseTree))));
       }
     }
 
@@ -299,6 +311,23 @@ public final class ImpossibleNullComparison extends BugChecker
       } else if (matchTestAssertions && TRUTH_NOT_NULL.matches(node, subState)) {
         argument = getOnlyElement(((MethodInvocationTree) getReceiver(node)).getArguments());
         problemType = ProblemUsage.TRUTH;
+      } else if (staticEqualsInvocation().matches(node, subState)) {
+        var arg0 = node.getArguments().get(0);
+        var arg1 = node.getArguments().get(1);
+        if (isNull(arg0)) {
+          argument = arg1;
+        } else if (isNull(arg1)) {
+          argument = arg0;
+        } else {
+          return super.visitMethodInvocation(node, null);
+        }
+        problemType = ProblemUsage.IS_NULL;
+      } else if (OBJECTS_IS_NULL.matches(node, subState)) {
+        argument = getOnlyElement(node.getArguments());
+        problemType = ProblemUsage.IS_NULL;
+      } else if (OBJECTS_NON_NULL.matches(node, subState)) {
+        argument = getOnlyElement(node.getArguments());
+        problemType = ProblemUsage.NON_NULL;
       } else {
         return super.visitMethodInvocation(node, null);
       }
@@ -342,11 +371,9 @@ public final class ImpossibleNullComparison extends BugChecker
     return builder.replace(lastIndexOf, lastIndexOf + pattern.length(), replacement).toString();
   }
 
-  /** Generates a replacement, if available. */
+  /// Generates a replacement, if available.
   private interface Fixer {
-    /**
-     * @param negated whether the replacement should be negated.
-     */
+    /// @param negated whether the replacement should be negated.
     Optional<String> getReplacement(boolean negated, VisitorState state);
   }
 
@@ -478,7 +505,7 @@ public final class ImpossibleNullComparison extends BugChecker
         return GetterTypes::emptyFix;
       }
     },
-    /** {@code proto.getFoo()} */
+    /// `proto.getFoo()`
     SCALAR {
       @Override
       @Nullable Fixer match(ExpressionTree tree, VisitorState state, boolean checkOrBuilder) {
@@ -525,7 +552,7 @@ public final class ImpossibleNullComparison extends BugChecker
         return builder.replace(lastIndexOf, lastIndexOf + pattern.length(), replacement).toString();
       }
     },
-    /** {@code proto.getRepeatedFoo(index)} */
+    /// `proto.getRepeatedFoo(index)`
     VECTOR_INDEXED {
       @Override
       @Nullable Fixer match(ExpressionTree tree, VisitorState state, boolean checkOrBuilder) {
@@ -557,7 +584,7 @@ public final class ImpossibleNullComparison extends BugChecker
             visitorState.getSourceForNode(getOnlyElement(methodInvocation.getArguments())));
       }
     },
-    /** {@code proto.getRepeatedFooList()} */
+    /// `proto.getRepeatedFooList()`
     VECTOR {
       @Override
       @Nullable Fixer match(ExpressionTree tree, VisitorState state, boolean checkOrBuilder) {
@@ -585,7 +612,7 @@ public final class ImpossibleNullComparison extends BugChecker
         return negated ? replacement : ("!" + replacement);
       }
     },
-    /** {@code proto.getField(f)} or {@code proto.getExtension(outer, extension)}; */
+    /// `proto.getField(f)` or `proto.getExtension(outer, extension)`;
     EXTENSION_METHOD {
       @Override
       @Nullable Fixer match(ExpressionTree tree, VisitorState state, boolean checkOrBuilder) {
@@ -639,10 +666,8 @@ public final class ImpossibleNullComparison extends BugChecker
       return checkOrBuilder ? PROTO_RECEIVER_OR_BUILDER : PROTO_RECEIVER_LEGACY;
     }
 
-    /**
-     * Returns a Fixer representing a situation where we don't have a fix, but want to mark a
-     * callsite as containing a bug.
-     */
+    /// Returns a Fixer representing a situation where we don't have a fix, but want to mark a
+    /// callsite as containing a bug.
     private static Optional<String> emptyFix(boolean n, VisitorState s) {
       return Optional.empty();
     }
@@ -659,7 +684,7 @@ public final class ImpossibleNullComparison extends BugChecker
   }
 
   private enum ProblemUsage {
-    /** Matches direct comparisons to null. */
+    /// Matches direct comparisons to null.
     COMPARISON {
       @Override
       SuggestedFix fix(Fixer fixer, ExpressionTree tree, VisitorState state) {
@@ -667,43 +692,39 @@ public final class ImpossibleNullComparison extends BugChecker
         return replacement.map(r -> SuggestedFix.replace(tree, r)).orElse(SuggestedFix.emptyFix());
       }
     },
-    /** Matches comparisons with Truth, i.e. {@code assertThat(proto.getField()).isNull()}. */
+    /// Matches comparisons with Truth, i.e. `assertThat(proto.getField()).isNull()`.
     TRUTH {
       @Override
       SuggestedFix fix(Fixer fixer, ExpressionTree tree, VisitorState state) {
         return fixer
             .getReplacement(/* negated= */ false, state)
-            .map(
-                r -> {
-                  MethodInvocationTree receiver = (MethodInvocationTree) getReceiver(tree);
-                  return SuggestedFix.replace(
-                      tree,
-                      format(
-                          "%s(%s).isTrue()",
-                          state.getSourceForNode(receiver.getMethodSelect()), r));
-                })
+            .map(r -> {
+              MethodInvocationTree receiver = (MethodInvocationTree) getReceiver(tree);
+              return SuggestedFix.replace(
+                  tree,
+                  format("%s(%s).isTrue()", state.getSourceForNode(receiver.getMethodSelect()), r));
+            })
             .orElse(SuggestedFix.emptyFix());
       }
     },
-    /** Matches comparisons with JUnit, i.e. {@code assertNotNull(proto.getField())}. */
+    /// Matches comparisons with JUnit, i.e. `assertNotNull(proto.getField())`.
     JUNIT {
       @Override
       SuggestedFix fix(Fixer fixer, ExpressionTree tree, VisitorState state) {
         MethodInvocationTree methodInvocationTree = (MethodInvocationTree) tree;
         return fixer
             .getReplacement(/* negated= */ false, state)
-            .map(
-                r -> {
-                  int startPos = getStartPosition(methodInvocationTree);
-                  return SuggestedFix.builder()
-                      .replace(getLast(methodInvocationTree.getArguments()), r)
-                      .replace(startPos, startPos + "assertNotNull".length(), "assertTrue")
-                      .build();
-                })
+            .map(r -> {
+              int startPos = getStartPosition(methodInvocationTree);
+              return SuggestedFix.builder()
+                  .replace(getLast(methodInvocationTree.getArguments()), r)
+                  .replace(startPos, startPos + "assertNotNull".length(), "assertTrue")
+                  .build();
+            })
             .orElse(SuggestedFix.emptyFix());
       }
     },
-    /** Matches precondition checks, i.e. {@code checkNotNull(proto.getField())}. */
+    /// Matches precondition checks, i.e. `checkNotNull(proto.getField())`.
     CHECK_NOT_NULL {
       @Override
       SuggestedFix fix(Fixer fixer, ExpressionTree tree, VisitorState state) {
@@ -715,14 +736,39 @@ public final class ImpossibleNullComparison extends BugChecker
                 tree, state.getSourceForNode(methodInvocationTree.getArguments().get(0)));
       }
     },
-    /** Matches comparisons with JUnit, i.e. {@code assertNotNull(proto.getField())}. */
+    /// Matches comparisons with JUnit, i.e. `assertNotNull(proto.getField())`.
     OPTIONAL {
       @Override
       SuggestedFix fix(Fixer fixer, ExpressionTree tree, VisitorState state) {
         MethodInvocationTree methodInvocationTree = (MethodInvocationTree) tree;
         return SuggestedFixes.renameMethodInvocation(methodInvocationTree, "of", state);
       }
+    },
+    /// Matches null checks returning `true` when null, like `Objects.isNull(x)`.
+    IS_NULL {
+      @Override
+      SuggestedFix fix(Fixer fixer, ExpressionTree tree, VisitorState state) {
+        return fixNullCheckMethod(fixer, tree, /* isNullCheck= */ true, state);
+      }
+    },
+    /// Matches null checks returning `true` when non-null, like `Objects.nonNull(x)`.
+    NON_NULL {
+      @Override
+      SuggestedFix fix(Fixer fixer, ExpressionTree tree, VisitorState state) {
+        return fixNullCheckMethod(fixer, tree, /* isNullCheck= */ false, state);
+      }
     };
+
+    private static SuggestedFix fixNullCheckMethod(
+        Fixer fixer, ExpressionTree tree, boolean isNullCheck, VisitorState state) {
+      var parent = state.getPath().getParentPath().getLeaf();
+      boolean parentNegated = parent.getKind() == Kind.LOGICAL_COMPLEMENT;
+      var treeToReplace = parentNegated ? parent : tree;
+      return fixer
+          .getReplacement(isNullCheck ^ parentNegated, state)
+          .map(r -> SuggestedFix.replace(treeToReplace, r))
+          .orElse(SuggestedFix.emptyFix());
+    }
 
     abstract SuggestedFix fix(Fixer fixer, ExpressionTree tree, VisitorState state);
   }

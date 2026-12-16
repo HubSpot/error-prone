@@ -37,7 +37,7 @@ import com.sun.source.tree.TypeParameterTree;
 import java.util.List;
 import java.util.Optional;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(
     summary =
         "Nullness annotations directly on type parameters are interpreted differently by different"
@@ -64,11 +64,10 @@ public class NullableTypeParameter extends BugChecker implements TypeParameterTr
     SuggestedFix.Builder fix = SuggestedFix.builder().delete(existingAnnotation);
     List<? extends Tree> bounds = tree.getBounds();
     if (bounds.stream()
-        .anyMatch(
-            b ->
-                b instanceof AnnotatedTypeTree annotatedTypeTree
-                    && NullnessAnnotations.fromAnnotationTrees(annotatedTypeTree.getAnnotations())
-                        .isPresent())) {
+        .anyMatch(b ->
+            b instanceof AnnotatedTypeTree annotatedTypeTree
+                && NullnessAnnotations.fromAnnotationTrees(annotatedTypeTree.getAnnotations())
+                    .isPresent())) {
       return SuggestedFix.emptyFix();
     }
     if (bounds.isEmpty()) {

@@ -21,6 +21,7 @@ import static com.google.errorprone.BugPattern.SeverityLevel.WARNING;
 import static com.google.errorprone.matchers.Description.NO_MATCH;
 import static com.google.errorprone.matchers.InjectMatchers.DAGGER_PRODUCES_ANNOTATION;
 import static com.google.errorprone.matchers.InjectMatchers.DAGGER_PROVIDES_ANNOTATION;
+import static com.google.errorprone.matchers.InjectMatchers.GUICE_ABSTRACT_MODULE;
 import static com.google.errorprone.util.ASTHelpers.enclosingClass;
 import static com.google.errorprone.util.ASTHelpers.findClass;
 import static com.google.errorprone.util.ASTHelpers.findSuperMethods;
@@ -34,6 +35,7 @@ import static com.google.errorprone.util.AnnotationNames.OVERRIDE_ANNOTATION;
 
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.BugPattern;
+import com.google.errorprone.ClassName;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker.MethodTreeMatcher;
 import com.google.errorprone.fixes.SuggestedFix;
@@ -45,10 +47,8 @@ import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import com.sun.tools.javac.code.Type;
 import javax.lang.model.element.Modifier;
 
-/**
- * If a method always throws an exception, consider annotating it with {@code @DoNotCall} to prevent
- * calls at compile-time instead failing at runtime.
- */
+/// If a method always throws an exception, consider annotating it with `@DoNotCall` to prevent
+/// calls at compile-time instead failing at runtime.
 @BugPattern(
     summary =
         "Consider annotating methods that always throw with @DoNotCall. "
@@ -67,7 +67,7 @@ public class DoNotCallSuggester extends BugChecker implements MethodTreeMatcher 
           // common substrings in the names of exception factory methods
           "throw", "fail", "exception", "propagate");
 
-  private static final ImmutableSet<String> ANNOTATIONS_TO_IGNORE =
+  private static final ImmutableSet<ClassName> ANNOTATIONS_TO_IGNORE =
       ImmutableSet.of(
           // ignore methods that are already annotated w/ @DoNotCall
           DO_NOT_CALL_ANNOTATION,
@@ -79,17 +79,17 @@ public class DoNotCallSuggester extends BugChecker implements MethodTreeMatcher 
           DAGGER_PROVIDES_ANNOTATION,
           DAGGER_PRODUCES_ANNOTATION,
           // starlark API boundary
-          "net.starlark.java.annot.StarlarkMethod");
+          ClassName.of("net.starlark.java.annot.StarlarkMethod"));
 
-  private static final ImmutableSet<String> PARENT_CLASS_TO_IGNORE =
+  private static final ImmutableSet<ClassName> PARENT_CLASS_TO_IGNORE =
       ImmutableSet.of(
           // a Guice module w/ bindings
-          "com.google.inject.AbstractModule");
+          GUICE_ABSTRACT_MODULE);
 
-  private static final ImmutableSet<String> RETURNED_SUPER_TYPES_TO_IGNORE =
+  private static final ImmutableSet<ClassName> RETURNED_SUPER_TYPES_TO_IGNORE =
       ImmutableSet.of(
           // a throwable
-          "java.lang.Throwable");
+          ClassName.of("java.lang.Throwable"));
 
   @Override
   public Description matchMethod(MethodTree tree, VisitorState state) {
@@ -119,9 +119,8 @@ public class DoNotCallSuggester extends BugChecker implements MethodTreeMatcher 
     // if the enclosing class extends from a known frameworks class, exit
     ClassSymbol enclosingClass = enclosingClass(symbol);
     Type enclosingType = getType(findClass(enclosingClass, state));
-    for (String parentClass : PARENT_CLASS_TO_IGNORE) {
-      Type parentClassType = state.getTypeFromString(parentClass);
-      if (isSubtype(enclosingType, parentClassType, state)) {
+    for (ClassName parentClass : PARENT_CLASS_TO_IGNORE) {
+      if (isSubtype(enclosingType, parentClass, state)) {
         return NO_MATCH;
       }
     }
@@ -147,7 +146,7 @@ public class DoNotCallSuggester extends BugChecker implements MethodTreeMatcher 
     }
 
     // if the method is annotated with a banned annotation, exit
-    for (String annotationToIgnore : ANNOTATIONS_TO_IGNORE) {
+    for (ClassName annotationToIgnore : ANNOTATIONS_TO_IGNORE) {
       if (hasAnnotation(tree, annotationToIgnore, state)) {
         return NO_MATCH;
       }
@@ -155,9 +154,8 @@ public class DoNotCallSuggester extends BugChecker implements MethodTreeMatcher 
 
     // if the method returns a banned type, exit
     Type returnType = getType(tree.getReturnType());
-    for (String returnedSuperType : RETURNED_SUPER_TYPES_TO_IGNORE) {
-      Type throwableType = state.getTypeFromString(returnedSuperType);
-      if (isSubtype(returnType, throwableType, state)) {
+    for (ClassName returnedSuperType : RETURNED_SUPER_TYPES_TO_IGNORE) {
+      if (isSubtype(returnType, returnedSuperType, state)) {
         return NO_MATCH;
       }
     }

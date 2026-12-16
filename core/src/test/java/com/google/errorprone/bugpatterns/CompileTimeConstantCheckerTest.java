@@ -22,7 +22,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/** {@link CompileTimeConstantChecker}Test */
+/// [CompileTimeConstantChecker]Test
 @RunWith(JUnit4.class)
 public class CompileTimeConstantCheckerTest {
   private final CompilationTestHelper compilationHelper =
@@ -344,7 +344,7 @@ public class CompileTimeConstantCheckerTest {
         .doTest();
   }
 
-  /** Holder for a method we wish to reference from a test. */
+  /// Holder for a method we wish to reference from a test.
   public static final class Holder {
     public static void m(String s, @CompileTimeConstant String... p) {}
 
@@ -885,6 +885,89 @@ public class CompileTimeConstantCheckerTest {
   }
 
   @Test
+  public void constantField_collectionTypes() {
+    compilationHelper
+        .addSourceLines(
+            "test/CompileTimeConstantTestCase.java",
+            """
+            package test;
+
+            import com.google.common.collect.ImmutableMap;
+            import com.google.common.collect.ImmutableMultiset;
+            import com.google.common.collect.ImmutableSet;
+            import com.google.common.collect.ImmutableSortedMap;
+            import com.google.common.collect.ImmutableSortedSet;
+            import com.google.errorprone.annotations.CompileTimeConstant;
+            import java.util.List;
+            import java.util.Map;
+            import java.util.Set;
+
+            public abstract class CompileTimeConstantTestCase {
+              @CompileTimeConstant final ImmutableSet<String> immutableSet = ImmutableSet.of("a");
+              @CompileTimeConstant final ImmutableMap<String, Integer> immutableMap =
+                  ImmutableMap.of("a", 1);
+              @CompileTimeConstant final ImmutableMultiset<String> immutableMultiset =
+                  ImmutableMultiset.of("a");
+              @CompileTimeConstant final ImmutableSortedSet<String> immutableSortedSet =
+                  ImmutableSortedSet.of("a");
+              @CompileTimeConstant final ImmutableSortedMap<String, Integer> immutableSortedMap =
+                  ImmutableSortedMap.of("a", 1);
+              @CompileTimeConstant final List<String> jdkList = List.of("a");
+              @CompileTimeConstant final Set<String> jdkSet = Set.of("a");
+              @CompileTimeConstant final Map<String, Integer> jdkMap = Map.of("a", 1);
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void methodCall_collectionTypes() {
+    compilationHelper
+        .addSourceLines(
+            "test/CompileTimeConstantTestCase.java",
+            """
+            package test;
+
+            import com.google.common.collect.ImmutableMap;
+            import com.google.common.collect.ImmutableMultiset;
+            import com.google.common.collect.ImmutableSet;
+            import com.google.common.collect.ImmutableSortedMap;
+            import com.google.common.collect.ImmutableSortedSet;
+            import com.google.errorprone.annotations.CompileTimeConstant;
+            import java.util.List;
+            import java.util.Map;
+            import java.util.Set;
+
+            public class CompileTimeConstantTestCase {
+              public static void acceptObject(@CompileTimeConstant Object obj) {}
+
+              public static void testSuccess(@CompileTimeConstant final String constParam) {
+                acceptObject(ImmutableSet.of("a", constParam));
+                acceptObject(ImmutableMap.of("a", 1, "b", 2));
+                acceptObject(ImmutableMultiset.of("a", "b"));
+                acceptObject(ImmutableSortedSet.of("a", "b"));
+                acceptObject(ImmutableSortedMap.of("a", 1));
+                acceptObject(List.of("a", constParam));
+                acceptObject(Set.of("a", "b"));
+                acceptObject(Map.of("a", List.of(1, 2)));
+              }
+
+              public static void testFailure(String nonConst) {
+                // BUG: Diagnostic contains: Non-compile-time constant expression passed
+                acceptObject(ImmutableMap.of("a", nonConst));
+                // BUG: Diagnostic contains: Non-compile-time constant expression passed
+                acceptObject(List.of(nonConst));
+                // BUG: Diagnostic contains: Non-compile-time constant expression passed
+                acceptObject(Set.of("a", nonConst));
+                // BUG: Diagnostic contains: Non-compile-time constant expression passed
+                acceptObject(Map.of(nonConst, 1));
+              }
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
   public void switchExpression_allBranchesConstant() {
     compilationHelper
         .addSourceLines(
@@ -1023,6 +1106,57 @@ public class Test {
   static void ctcListMethod(@CompileTimeConstant ImmutableList<String> list) {}
 }
 """)
+        .doTest();
+  }
+
+  @Test
+  public void enumAndMethodAllowlistGaps() {
+    compilationHelper
+        .addSourceLines(
+            "Test.java",
+            """
+            package test;
+
+            import com.google.errorprone.annotations.CompileTimeConstant;
+            import java.time.DayOfWeek;
+            import java.time.format.TextStyle;
+            import java.util.Locale;
+            import java.util.Optional;
+
+            public class Test {
+              enum MutableEnum {
+                A;
+                String dynamicValue = "";
+
+                @Override
+                public String toString() {
+                  return dynamicValue;
+                }
+              }
+
+              public static void acceptObject(@CompileTimeConstant Object obj) {}
+
+              public static void acceptString(@CompileTimeConstant String str) {}
+
+              public static void test() {
+                // Rejected: enum constants are not treated as compile-time constants, so string
+                // concatenation cannot invoke an overridden Enum.toString() reading mutable state.
+                // BUG: Diagnostic contains: Non-compile-time constant expression passed
+                acceptString("" + MutableEnum.A);
+                // Rejected: Optional.toString() delegates to value.toString(), which would invoke
+                // MutableEnum.toString() and read mutable state.
+                // BUG: Diagnostic contains: Non-compile-time constant expression passed
+                acceptString(Optional.of(MutableEnum.A).toString());
+                // Rejected: Enum.hashCode() delegates to System.identityHashCode(this), which
+                // varies across JVM runs.
+                // BUG: Diagnostic contains: Non-compile-time constant expression passed
+                acceptObject(MutableEnum.A.hashCode());
+                // Rejected: getDisplayName depends on CLDR data and -Djava.locale.providers.
+                // BUG: Diagnostic contains: Non-compile-time constant expression passed
+                acceptString(DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.US));
+              }
+            }
+            """)
         .doTest();
   }
 }

@@ -23,8 +23,8 @@ import static com.google.errorprone.matchers.Matchers.anyOf;
 import static com.google.errorprone.matchers.Matchers.instanceEqualsInvocation;
 import static com.google.errorprone.matchers.Matchers.not;
 import static com.google.errorprone.matchers.Matchers.staticEqualsInvocation;
-import static com.google.errorprone.matchers.ProtobufMatchers.GENERATED_MESSAGE_CLASS;
-import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE_LITE_CLASS;
+import static com.google.errorprone.matchers.ProtobufMatchers.GENERATED_MESSAGE;
+import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE_LITE;
 import static com.google.errorprone.matchers.ProtobufMatchers.PROTO_TIME_STATIC_FACTORIES;
 import static com.google.errorprone.matchers.method.MethodMatchers.constructor;
 import static com.google.errorprone.matchers.method.MethodMatchers.instanceMethod;
@@ -71,7 +71,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.inject.Inject;
 import org.jspecify.annotations.Nullable;
 
-/** Helper for establishing whether expressions correspond to a constant expression. */
+/// Helper for establishing whether expressions correspond to a constant expression.
 public final class ConstantExpressions {
   private final Matcher<ExpressionTree> pureMethods;
   private final Supplier<ThreadSafety> threadSafety;
@@ -88,30 +88,30 @@ public final class ConstantExpressions {
                 instanceMethod()
                     .onDescendantOfAny(wellKnownMutability.getKnownImmutableClasses().keySet()));
     this.threadSafety =
-        memoize(
-            s ->
-                ThreadSafety.builder()
-                    .purpose(ThreadSafety.Purpose.FOR_IMMUTABLE_CHECKER)
-                    .markerAnnotationInherited(true)
-                    .knownTypes(wellKnownMutability)
-                    .acceptedAnnotations(ImmutableSet.of(Immutable.class.getName()))
-                    .markerAnnotations(ImmutableSet.of())
-                    .build(s));
+        memoize(s ->
+            ThreadSafety.builder()
+                .purpose(ThreadSafety.Purpose.FOR_IMMUTABLE_CHECKER)
+                .markerAnnotationInherited(true)
+                .knownTypes(wellKnownMutability)
+                .acceptedAnnotations(ImmutableSet.of(Immutable.class.getName()))
+                .markerAnnotations(ImmutableSet.of())
+                .build(s));
   }
 
   public static ConstantExpressions fromFlags(ErrorProneFlags flags) {
     return new ConstantExpressions(WellKnownMutability.fromFlags(flags), flags);
   }
 
-  /** Represents sets of things known to be true and false if a boolean statement evaluated true. */
+  /// Represents sets of things known to be true and false if a boolean statement evaluated true.
   public record Truthiness(
       ImmutableSet<ConstantExpression> requiredTrue,
       ImmutableSet<ConstantExpression> requiredFalse) {}
 
-  /**
-   * Scans an {@link ExpressionTree} to find anything guaranteed to be false or true if this
-   * expression is true.
-   */
+  /// Scans an [ExpressionTree] to find anything guaranteed to be false or true if this expression
+  /// is true.
+  ///
+  /// [#mayImply] and [#factKey(ExpressionTree)] mirror the expressions handled here, so update them
+  /// when adding new kinds of facts.
   public Truthiness truthiness(ExpressionTree tree, boolean not, VisitorState state) {
     ImmutableSet.Builder<ConstantExpression> requiredTrue = ImmutableSet.builder();
     ImmutableSet.Builder<ConstantExpression> requiredFalse = ImmutableSet.builder();
@@ -139,14 +139,13 @@ public final class ConstantExpressions {
       public Void visitBinary(BinaryTree tree, Void unused) {
         if (tree.getKind().equals(Kind.EQUAL_TO) || tree.getKind().equals(Kind.NOT_EQUAL_TO)) {
           constantExpression(tree, state)
-              .ifPresent(
-                  e -> {
-                    if (tree.getKind().equals(Kind.NOT_EQUAL_TO)) {
-                      withNegation(() -> add(e));
-                    } else {
-                      add(e);
-                    }
-                  });
+              .ifPresent(e -> {
+                if (tree.getKind().equals(Kind.NOT_EQUAL_TO)) {
+                  withNegation(() -> add(e));
+                } else {
+                  add(e);
+                }
+              });
         } else if (negated
             ? tree.getKind().equals(Kind.CONDITIONAL_OR)
             : tree.getKind().equals(Kind.CONDITIONAL_AND)) {
@@ -192,9 +191,51 @@ public final class ConstantExpressions {
     return new Truthiness(requiredTrue.build(), requiredFalse.build());
   }
 
-  /** Represents a constant expression. */
+  /// Returns whether [#truthiness] of `tree` may contain a fact with the given
+  /// [`key`][#factKey(ConstantExpression)].
+  ///
+  /// This mirrors the traversal in [#truthiness] without calling [#constantExpression], which
+  /// matches each method invocation against the known pure methods.
+  public static boolean mayImply(ExpressionTree tree, boolean not, Object key) {
+    tree = stripParentheses(tree);
+    if (tree instanceof UnaryTree u && u.getKind() == Kind.LOGICAL_COMPLEMENT) {
+      return mayImply(u.getExpression(), !not, key);
+    }
+    if (tree instanceof BinaryTree b
+        && b.getKind() == (not ? Kind.CONDITIONAL_OR : Kind.CONDITIONAL_AND)) {
+      return mayImply(b.getLeftOperand(), not, key) || mayImply(b.getRightOperand(), not, key);
+    }
+    return key.equals(factKey(tree));
+  }
+
+  /// Returns the [`key`][#factKey(ConstantExpression)] that any fact [#truthiness] derives directly
+  /// from `tree` would have, or `null` if `tree` cannot yield a fact.
+  ///
+  /// Keys are opaque, and should only be compared using [Object#equals].
+  public static @Nullable Object factKey(ExpressionTree tree) {
+    tree = stripParentheses(tree);
+    return switch (tree.getKind()) {
+      case EQUAL_TO, NOT_EQUAL_TO -> ConstantExpression.ConstantEquals.class;
+      case METHOD_INVOCATION -> getSymbol(tree);
+      case IDENTIFIER, MEMBER_SELECT ->
+          getSymbol(tree) instanceof VarSymbol sym && isConsideredFinal(sym) ? sym : null;
+      default -> null;
+    };
+  }
+
+  /// Returns the key of `fact`, which must be from a [Truthiness]. Equal facts have equal keys,
+  /// which match [#factKey(ExpressionTree)] for the trees they're derived from.
+  public static Object factKey(ConstantExpression fact) {
+    return switch (fact) {
+      case ConstantExpression.PureMethodInvocation p -> p.symbol();
+      case ConstantExpression.ConstantEquals unused -> ConstantExpression.ConstantEquals.class;
+      case ConstantExpression.Literal l -> l;
+    };
+  }
+
+  /// Represents a constant expression.
   public sealed interface ConstantExpression {
-    /** Represents a constant literal. */
+    /// Represents a constant literal.
     public static record Literal(@Nullable Object object) implements ConstantExpression {
       @Override
       public void accept(ConstantExpressionVisitor visitor) {
@@ -207,7 +248,7 @@ public final class ConstantExpressions {
       }
     }
 
-    /** Represents a binary equals call on two constant expressions. */
+    /// Represents a binary equals call on two constant expressions.
     public static record ConstantEquals(ConstantExpression lhs, ConstantExpression rhs)
         implements ConstantExpression {
       @Override
@@ -236,10 +277,8 @@ public final class ConstantExpressions {
       }
     }
 
-    /**
-     * Represents both a constant method call or a constant field/local access, depending on the
-     * actual type of {@code symbol}.
-     */
+    /// Represents both a constant method call or a constant field/local access, depending on the
+    /// actual type of `symbol`.
     public static record PureMethodInvocation(
         Symbol symbol,
         ImmutableList<ConstantExpression> arguments,
@@ -286,7 +325,7 @@ public final class ConstantExpressions {
     return symbolizeImmutableExpression(tree, state).map(x -> x);
   }
 
-  /** Returns whether {@code aTree} and {@code bTree} seem to correspond to the same expression. */
+  /// Returns whether `aTree` and `bTree` seem to correspond to the same expression.
   public boolean isSame(ExpressionTree aTree, ExpressionTree bTree, VisitorState state) {
     var a = constantExpression(aTree, state);
     if (a.isEmpty()) {
@@ -296,10 +335,8 @@ public final class ConstantExpressions {
     return b.isPresent() && a.get().equals(b.get());
   }
 
-  /**
-   * Returns a list of the methods called to get to this expression, as well as a terminating
-   * variable if needed.
-   */
+  /// Returns a list of the methods called to get to this expression, as well as a terminating
+  /// variable if needed.
   public Optional<ConstantExpression.PureMethodInvocation> symbolizeImmutableExpression(
       ExpressionTree tree, VisitorState state) {
     var receiver =
@@ -350,7 +387,7 @@ public final class ConstantExpressions {
         || symbol instanceof PackageSymbol;
   }
 
-  /** Visitor for scanning over the components of a constant expression. */
+  /// Visitor for scanning over the components of a constant expression.
   public interface ConstantExpressionVisitor {
     default void visitConstant(Object constant) {}
 
@@ -380,7 +417,7 @@ public final class ConstantExpressions {
                   "com.google.common.collect.ImmutableSortedSet",
                   "com.google.common.collect.ImmutableTable",
                   "com.google.common.collect.Range"),
-          staticMethod().onClass(GENERATED_MESSAGE_CLASS),
+          staticMethod().onClass(GENERATED_MESSAGE),
           staticMethod()
               .onClass("java.time.Duration")
               .namedAnyOf("ofNanos", "ofMillis", "ofSeconds", "ofMinutes", "ofHours", "ofDays")
@@ -442,7 +479,7 @@ public final class ConstantExpressions {
             return hasAnnotation(symbol.owner, AUTO_VALUE_ANNOTATION, state)
                 && symbol.getModifiers().contains(ABSTRACT);
           },
-          staticMethod().onDescendantOf(MESSAGE_LITE_CLASS).named("getDefaultInstance"),
+          staticMethod().onDescendantOf(MESSAGE_LITE).named("getDefaultInstance"),
           allOf(
               instanceEqualsInvocation(),
               (t, s) -> {
