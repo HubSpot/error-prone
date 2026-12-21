@@ -56,8 +56,12 @@ public class DepAnn extends BugChecker
 
   private final boolean checkMarkdownJavadoc;
 
+  public DepAnn() {
+    this(ErrorProneFlags.empty());
+  }
+
   @Inject
-  DepAnn(ErrorProneFlags flags) {
+  public DepAnn(ErrorProneFlags flags) {
     this.checkMarkdownJavadoc = flags.getBoolean("DepAnn:CheckMarkdownJavadoc").orElse(true);
   }
 
