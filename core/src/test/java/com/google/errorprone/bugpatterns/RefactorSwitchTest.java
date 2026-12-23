@@ -27,7 +27,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/** Tests for {@link RefactorSwitch}. */
+/// Tests for [RefactorSwitch].
 @RunWith(JUnit4.class)
 public final class RefactorSwitchTest {
   private static final String SUIT =
@@ -1305,6 +1305,70 @@ public final class RefactorSwitchTest {
             "-XepOpt:RefactorSwitch:EnableAssignmentSwitch=false",
             "-XepOpt:RefactorSwitch:EnableSimplifySwitch=false")
         .setFixChooser(RefactorSwitchTest::assertOneFixAndChoose)
+        .doTest();
+  }
+
+  @Test
+  public void switchByEnum_returnSwitchFollowedByNestedSwitch_noError() {
+    // As in `switchByEnum_returnSwitchFollowedByConvertibleSwitch_convertsOnlyTheSecond`, the code
+    // that the conversion would delete contains a switch, so the switch is not converted.  Here
+    // that switch is nested inside the deleted statement, after other code, rather than being the
+    // deleted statement itself.
+    helper
+        .addSourceLines(
+            "Test.java",
+            """
+            class Test {
+              public int inBlock(Suit suit, Suit other) {
+                switch (suit) {
+                  case HEART, DIAMOND -> {
+                    return 1;
+                  }
+                  case SPADE -> {
+                    return 2;
+                  }
+                  case CLUB -> {
+                    return 3;
+                  }
+                }
+                {
+                  System.out.println("before");
+                  switch (other) {
+                    case HEART -> System.out.println("heart");
+                    default -> {}
+                  }
+                }
+                return 0;
+              }
+
+              public int inElse(Suit suit, Suit other, boolean b) {
+                switch (suit) {
+                  case HEART, DIAMOND -> {
+                    return 1;
+                  }
+                  case SPADE -> {
+                    return 2;
+                  }
+                  case CLUB -> {
+                    return 3;
+                  }
+                }
+                if (b) {
+                  System.out.println("b");
+                } else {
+                  switch (other) {
+                    case HEART -> System.out.println("heart");
+                    default -> {}
+                  }
+                }
+                return 0;
+              }
+            }
+            """)
+        .setArgs(
+            "-XepOpt:RefactorSwitch:EnableReturnSwitch=true",
+            "-XepOpt:RefactorSwitch:EnableAssignmentSwitch=false",
+            "-XepOpt:RefactorSwitch:EnableSimplifySwitch=false")
         .doTest();
   }
 
@@ -2630,6 +2694,78 @@ public final class RefactorSwitchTest {
                   default -> throw new NullPointerException();
                 }
                 return x;
+              }
+            }
+            """)
+        .setArgs(
+            "-XepOpt:RefactorSwitch:EnableAssignmentSwitch",
+            "-XepOpt:RefactorSwitch:EnableReturnSwitch=false",
+            "-XepOpt:RefactorSwitch:EnableSimplifySwitch=false")
+        .doTest();
+  }
+
+  @Test
+  public void switchByEnum_assignmentSwitchSameReceiver_error() {
+    // "a.x" in both cases refers to the same thing
+    refactoringHelper
+        .addInputLines(
+            "Test.java",
+            """
+            class Test {
+              int x;
+
+              public void foo(Suit suit, Test a) {
+                switch (suit) {
+                  case HEART -> a.x = 1;
+                  case DIAMOND -> a.x = 2;
+                  case SPADE -> throw new RuntimeException();
+                  default -> throw new NullPointerException();
+                }
+              }
+            }
+            """)
+        .addOutputLines(
+            "Test.java",
+            """
+            class Test {
+              int x;
+
+              public void foo(Suit suit, Test a) {
+                a.x =
+                    switch (suit) {
+                      case HEART -> 1;
+                      case DIAMOND -> 2;
+                      case SPADE -> throw new RuntimeException();
+                      default -> throw new NullPointerException();
+                    };
+              }
+            }
+            """)
+        .setArgs(
+            "-XepOpt:RefactorSwitch:EnableAssignmentSwitch",
+            "-XepOpt:RefactorSwitch:EnableReturnSwitch=false",
+            "-XepOpt:RefactorSwitch:EnableSimplifySwitch=false")
+        .setFixChooser(RefactorSwitchTest::assertOneFixAndChoose)
+        .doTest();
+  }
+
+  @Test
+  public void switchByEnum_assignmentSwitchDifferentReceivers_noError() {
+    // "a.x" and "b.x" are the same field of different objects, so they refer to different things
+    helper
+        .addSourceLines(
+            "Test.java",
+            """
+            class Test {
+              int x;
+
+              public void foo(Suit suit, Test a, Test b) {
+                switch (suit) {
+                  case HEART -> a.x = 1;
+                  case DIAMOND -> b.x = 2;
+                  case SPADE -> throw new RuntimeException();
+                  default -> throw new NullPointerException();
+                }
               }
             }
             """)
@@ -4280,26 +4416,22 @@ public final class RefactorSwitchTest {
         .doTest();
   }
 
-  /**
-   * Asserts that there is exactly one suggested fix and returns it.
-   *
-   * <p>Similar to {@code FixChoosers.FIRST}, but also asserts that there is exactly one fix.
-   */
+  /// Asserts that there is exactly one suggested fix and returns it.
+  ///
+  /// Similar to `FixChoosers.FIRST`, but also asserts that there is exactly one fix.
   public static Fix assertOneFixAndChoose(List<Fix> fixes) {
     assertThat(fixes).hasSize(1);
     return fixes.get(0);
   }
 
-  /** Asserts that there are exactly two suggested fixes and returns the second one. */
+  /// Asserts that there are exactly two suggested fixes and returns the second one.
   public static Fix assertSecondAndLastFixAndChoose(List<Fix> fixes) {
     assertThat(fixes).hasSize(2);
     return fixes.get(1);
   }
 
-  /**
-   * Asserts that there are exactly two suggested fixes, of which only the second is described as
-   * removing the {@code default} case, and returns the second one.
-   */
+  /// Asserts that there are exactly two suggested fixes, of which only the second is described as
+  /// removing the `default` case, and returns the second one.
   public static Fix assertSecondAndLastFixRemovesDefaultAndChoose(List<Fix> fixes) {
     assertThat(fixes).hasSize(2);
     assertThat(fixes.get(0).getShortDescription()).isNotEqualTo(REMOVE_DEFAULT_DESCRIPTION);

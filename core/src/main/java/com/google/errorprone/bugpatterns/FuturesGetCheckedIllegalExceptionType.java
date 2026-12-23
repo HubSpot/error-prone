@@ -29,7 +29,6 @@ import static com.sun.tools.javac.code.TypeTag.BOT;
 import static javax.lang.model.element.Modifier.PUBLIC;
 
 import com.google.common.collect.Iterables;
-import com.google.common.util.concurrent.Futures;
 import com.google.errorprone.BugPattern;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker.MethodInvocationTreeMatcher;
@@ -48,10 +47,8 @@ import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.Types;
 import java.util.List;
 
-/**
- * Checks for calls to Guava's {@code Futures.getChecked} method that will always fail because they
- * pass an incompatible exception type.
- */
+/// Checks for calls to Guava's `Futures.getChecked` method that will always fail because they pass
+/// an incompatible exception type.
 @BugPattern(
     summary = "Futures.getChecked requires a checked exception type with a standard constructor.",
     severity = ERROR)
@@ -74,7 +71,7 @@ public final class FuturesGetCheckedIllegalExceptionType extends BugChecker
               .replace(
                   tree,
                   "getUnchecked(" + state.getSourceForNode(tree.getArguments().getFirst()) + ")")
-              .addStaticImport(Futures.class.getName() + ".getUnchecked")
+              .addStaticImport("com.google.common.util.concurrent.Futures.getUnchecked")
               .build());
     }
 
@@ -86,7 +83,8 @@ public final class FuturesGetCheckedIllegalExceptionType extends BugChecker
   }
 
   private static final Matcher<ExpressionTree> FUTURES_GET_CHECKED_MATCHER =
-      anyOf(staticMethod().onClass(Futures.class.getName()).named("getChecked"));
+      anyOf(
+          staticMethod().onClass("com.google.common.util.concurrent.Futures").named("getChecked"));
 
   private static final Matcher<ExpressionTree> CLASS_OBJECT_FOR_CLASS_EXTENDING_RUNTIME_EXCEPTION =
       (ExpressionTree tree, VisitorState state) -> {
@@ -109,29 +107,28 @@ public final class FuturesGetCheckedIllegalExceptionType extends BugChecker
       argument(1, CLASS_OBJECT_FOR_CLASS_EXTENDING_RUNTIME_EXCEPTION);
 
   private static final Matcher<ExpressionTree> CLASS_OBJECT_FOR_CLASS_WITHOUT_USABLE_CONSTRUCTOR =
-      classLiteral(
-          (ExpressionTree tree, VisitorState state) -> {
-            ClassSymbol classSymbol = (ClassSymbol) getSymbol(tree);
-            if (classSymbol == null) {
-              return false;
-            }
+      classLiteral((ExpressionTree tree, VisitorState state) -> {
+        ClassSymbol classSymbol = (ClassSymbol) getSymbol(tree);
+        if (classSymbol == null) {
+          return false;
+        }
 
-            if (classSymbol.isInner()) {
-              return true;
-            }
+        if (classSymbol.isInner()) {
+          return true;
+        }
 
-            for (Symbol enclosedSymbol : getEnclosedElements(classSymbol)) {
-              if (!enclosedSymbol.isConstructor()) {
-                continue;
-              }
-              MethodSymbol constructorSymbol = (MethodSymbol) enclosedSymbol;
-              if (canBeUsedByGetChecked(constructorSymbol, state)) {
-                return false;
-              }
-            }
+        for (Symbol enclosedSymbol : getEnclosedElements(classSymbol)) {
+          if (!enclosedSymbol.isConstructor()) {
+            continue;
+          }
+          MethodSymbol constructorSymbol = (MethodSymbol) enclosedSymbol;
+          if (canBeUsedByGetChecked(constructorSymbol, state)) {
+            return false;
+          }
+        }
 
-            return true;
-          });
+        return true;
+      });
 
   private static final Matcher<MethodInvocationTree> PASSED_TYPE_WITHOUT_USABLE_CONSTRUCTOR =
       argument(1, CLASS_OBJECT_FOR_CLASS_WITHOUT_USABLE_CONSTRUCTOR);

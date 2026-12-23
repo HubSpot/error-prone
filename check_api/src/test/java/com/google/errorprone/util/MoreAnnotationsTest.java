@@ -21,6 +21,7 @@ import static java.lang.annotation.ElementType.METHOD;
 import static java.lang.annotation.ElementType.TYPE;
 import static java.lang.annotation.ElementType.TYPE_USE;
 
+import com.google.errorprone.ClassName;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.matchers.CompilerBasedAbstractTest;
 import com.google.errorprone.scanner.Scanner;
@@ -40,7 +41,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/** Tests for {@link MoreAnnotations}. */
+/// Tests for [MoreAnnotations].
 @RunWith(JUnit4.class)
 public class MoreAnnotationsTest extends CompilerBasedAbstractTest {
 
@@ -93,8 +94,9 @@ public class MoreAnnotationsTest extends CompilerBasedAbstractTest {
           public Void visitClass(ClassTree tree, VisitorState state) {
             ClassSymbol sym = ASTHelpers.getSymbol(tree);
             if (sym.getSimpleName().contentEquals("TestAnno")) {
+              ClassName myAnno = ClassName.of("MyAnno");
               Optional<? extends AnnotationMirror> anno =
-                  MoreAnnotations.getAnnotation(sym, "MyAnno");
+                  MoreAnnotations.getAnnotation(sym, myAnno);
               assertThat(anno).isPresent();
               AnnotationMirror compound = anno.get();
 
@@ -102,7 +104,13 @@ public class MoreAnnotationsTest extends CompilerBasedAbstractTest {
               assertThat(MoreAnnotations.getBooleanValue(compound, "boolVal")).hasValue(true);
               Optional<VarSymbol> enumVal = MoreAnnotations.getEnumValue(compound, "enumVal");
               assertThat(enumVal.map(c -> c.getSimpleName().toString())).hasValue("CLASS");
-              assertThat(MoreAnnotations.getEnumValue(sym, "MyAnno")).isEmpty();
+              assertThat(MoreAnnotations.getEnumValue(sym, myAnno)).isEmpty();
+              assertThat(MoreAnnotations.getStringValue(sym, myAnno)).isEmpty();
+              assertThat(MoreAnnotations.getBooleanValue(sym, myAnno)).isEmpty();
+              assertThat(MoreAnnotations.getEnumValues(sym, myAnno)).isEmpty();
+              assertThat(MoreAnnotations.getStrings(sym, myAnno)).isEmpty();
+              assertThat(MoreAnnotations.getTypes(sym, myAnno)).isEmpty();
+              assertThat(MoreAnnotations.getTypeValue(sym, myAnno)).isEmpty();
               List<VarSymbol> enumArr = MoreAnnotations.getEnumValues(compound, "enumArr");
               assertThat(enumArr.stream().map(c -> c.getSimpleName().toString()))
                   .containsExactly("RUNTIME");
@@ -149,6 +157,46 @@ public class MoreAnnotationsTest extends CompilerBasedAbstractTest {
                       MoreAnnotations.asElement(anno.get()).getSimpleName().contentEquals("MyAnno"))
                   .isTrue();
               assertThat(MoreAnnotations.getStringValue(anno.get(), "strVal")).hasValue("method");
+            }
+            return super.visitMethod(tree, state);
+          }
+        });
+    assertThat(verified.get()).isTrue();
+  }
+
+  @Test
+  public void getAnnotation_nestedBinaryAndCanonicalNames() {
+    writeFile(
+        "Outer.java",
+        """
+        package pkg;
+
+        public class Outer {
+          public @interface NestedAnno {
+            String value();
+          }
+
+          @NestedAnno("hi")
+          public void testMethod() {}
+        }
+        """);
+
+    AtomicBoolean verified = new AtomicBoolean(false);
+    assertCompiles(
+        new Scanner() {
+          @Override
+          public Void visitMethod(MethodTree tree, VisitorState state) {
+            MethodSymbol sym = ASTHelpers.getSymbol(tree);
+            if (sym.getSimpleName().contentEquals("testMethod")) {
+              assertThat(MoreAnnotations.getAnnotation(sym, "pkg.Outer$NestedAnno")).isPresent();
+              assertThat(MoreAnnotations.getAnnotation(sym, "pkg.Outer.NestedAnno")).isPresent();
+              assertThat(MoreAnnotations.getAnnotation(sym, ClassName.of("pkg.Outer$NestedAnno")))
+                  .isPresent();
+              assertThat(MoreAnnotations.getStringValue(sym, "pkg.Outer$NestedAnno"))
+                  .hasValue("hi");
+              assertThat(MoreAnnotations.getStringValue(sym, "pkg.Outer.NestedAnno"))
+                  .hasValue("hi");
+              verified.set(true);
             }
             return super.visitMethod(tree, state);
           }

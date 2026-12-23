@@ -20,6 +20,7 @@ import static com.google.common.collect.Streams.stream;
 import static com.google.errorprone.BugPattern.SeverityLevel.SUGGESTION;
 import static com.google.errorprone.fixes.SuggestedFixes.addMembers;
 import static com.google.errorprone.matchers.Description.NO_MATCH;
+import static com.google.errorprone.matchers.JUnitMatchers.JUNIT4_RUN_WITH_ANNOTATION;
 import static com.google.errorprone.util.ASTHelpers.createPrivateConstructor;
 import static com.google.errorprone.util.ASTHelpers.getSymbol;
 import static com.google.errorprone.util.ASTHelpers.hasAnnotation;
@@ -32,6 +33,7 @@ import static javax.lang.model.element.Modifier.STATIC;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.BugPattern;
+import com.google.errorprone.ClassName;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker.ClassTreeMatcher;
 import com.google.errorprone.fixes.SuggestedFix;
@@ -45,9 +47,7 @@ import com.sun.source.tree.VariableTree;
 import com.sun.tools.javac.code.Symbol.ClassSymbol;
 import javax.lang.model.element.Modifier;
 
-/**
- * @author gak@google.com (Gregory Kick)
- */
+/// @author gak@google.com (Gregory Kick)
 @BugPattern(
     summary =
         "Classes which are not intended to be instantiated should be made non-instantiable with a"
@@ -57,10 +57,10 @@ import javax.lang.model.element.Modifier;
 public final class PrivateConstructorForUtilityClass extends BugChecker
     implements ClassTreeMatcher {
 
-  private static final ImmutableSet<String> ANNOTATIONS_TO_IGNORE =
+  private static final ImmutableSet<ClassName> ANNOTATIONS_TO_IGNORE =
       ImmutableSet.of(
-          "org.junit.runner.RunWith",
-          "org.robolectric.annotation.Implements",
+          JUNIT4_RUN_WITH_ANNOTATION,
+          ClassName.of("org.robolectric.annotation.Implements"),
           AUTO_VALUE_ANNOTATION);
 
   @Override
@@ -73,7 +73,7 @@ public final class PrivateConstructorForUtilityClass extends BugChecker
       return NO_MATCH;
     }
     ClassSymbol sym = getSymbol(classTree);
-    for (String annotation : ANNOTATIONS_TO_IGNORE) {
+    for (ClassName annotation : ANNOTATIONS_TO_IGNORE) {
       if (hasAnnotation(sym, annotation, state)) {
         return NO_MATCH;
       }
@@ -81,9 +81,8 @@ public final class PrivateConstructorForUtilityClass extends BugChecker
 
     ImmutableList<Tree> nonSyntheticMembers =
         classTree.getMembers().stream()
-            .filter(
-                tree ->
-                    !(tree instanceof MethodTree methodTree && isGeneratedConstructor(methodTree)))
+            .filter(tree ->
+                !(tree instanceof MethodTree methodTree && isGeneratedConstructor(methodTree)))
             .collect(toImmutableList());
     if (nonSyntheticMembers.isEmpty()
         || nonSyntheticMembers.stream().anyMatch(PrivateConstructorForUtilityClass::isInstance)) {
@@ -97,11 +96,10 @@ public final class PrivateConstructorForUtilityClass extends BugChecker
 
   private static boolean isInPrivateScope(VisitorState state) {
     return stream(state.getPath())
-        .anyMatch(
-            currentLeaf ->
-                // Checking instanceof rather than Kind given (e.g.) enums are ClassTrees.
-                currentLeaf instanceof ClassTree classTree
-                    && classTree.getModifiers().getFlags().contains(PRIVATE));
+        .anyMatch(currentLeaf ->
+            // Checking instanceof rather than Kind given (e.g.) enums are ClassTrees.
+            currentLeaf instanceof ClassTree classTree
+                && classTree.getModifiers().getFlags().contains(PRIVATE));
   }
 
   private static boolean isInstance(Tree tree) {

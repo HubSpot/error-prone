@@ -22,6 +22,7 @@ import static com.google.errorprone.util.ASTHelpers.getSymbol;
 import static com.google.errorprone.util.ASTHelpers.getType;
 import static com.google.errorprone.util.ASTHelpers.isSameType;
 import static com.google.errorprone.util.ASTHelpers.isSubtype;
+import static com.google.errorprone.util.AnnotationNames.BUG_PATTERN_ANNOTATION;
 import static com.google.errorprone.util.MoreAnnotations.getValue;
 
 import com.google.errorprone.BugPattern;
@@ -36,14 +37,14 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.IdentifierTree;
 import java.util.Optional;
 
-/** See the {@code summary}. */
+/// See the `summary`.
 @BugPattern(
     summary = "Giving BugPatterns a name different to the enclosing class can be confusing",
     severity = WARNING)
 public final class BugPatternNaming extends BugChecker implements ClassTreeMatcher {
 
-  private static final ClassName BUG_CHECKER = ClassName.of(BugChecker.class.getName());
-  private static final ClassName BUG_PATTERN = ClassName.of(BugPattern.class.getName());
+  private static final ClassName BUG_CHECKER =
+      ClassName.of("com.google.errorprone.bugpatterns.BugChecker");
 
   @Override
   public Description matchClass(ClassTree tree, VisitorState state) {
@@ -51,7 +52,7 @@ public final class BugPatternNaming extends BugChecker implements ClassTreeMatch
       return NO_MATCH;
     }
     var classSymbol = getSymbol(tree);
-    var attribute = classSymbol.attribute(BUG_PATTERN.symbol(state));
+    var attribute = classSymbol.attribute(BUG_PATTERN_ANNOTATION.symbol(state));
     if (attribute == null) {
       // e.g. abstract subtypes of BugChecker
       return NO_MATCH;
@@ -59,38 +60,34 @@ public final class BugPatternNaming extends BugChecker implements ClassTreeMatch
     return getValue(attribute, "name")
         .flatMap(MoreAnnotations::asStringValue)
         .filter(name -> !name.isEmpty())
-        .flatMap(
-            name -> {
-              if (!classSymbol.name.contentEquals(name)) {
-                return Optional.of(describeMatch(tree));
-              }
-              return removeName(tree, state);
-            })
+        .flatMap(name -> {
+          if (!classSymbol.name.contentEquals(name)) {
+            return Optional.of(describeMatch(tree));
+          }
+          return removeName(tree, state);
+        })
         .orElse(NO_MATCH);
   }
 
   private Optional<Description> removeName(ClassTree tree, VisitorState state) {
     return tree.getModifiers().getAnnotations().stream()
-        .filter(anno -> isSameType(getType(anno.getAnnotationType()), BUG_PATTERN, state))
+        .filter(
+            anno -> isSameType(getType(anno.getAnnotationType()), BUG_PATTERN_ANNOTATION, state))
         .findFirst()
-        .flatMap(
-            anno ->
-                anno.getArguments().stream()
-                    .filter(
-                        t ->
-                            t instanceof AssignmentTree assignmentTree
-                                && ((IdentifierTree) assignmentTree.getVariable())
-                                    .getName()
-                                    .contentEquals("name"))
-                    .findFirst()
-                    .map(
-                        ele ->
-                            buildDescription(anno)
-                                .setMessage(
-                                    "Setting @BugPattern.name to the class name of the check is"
-                                        + " redundant")
-                                .addFix(
-                                    SuggestedFixes.removeElement(ele, anno.getArguments(), state))
-                                .build()));
+        .flatMap(anno ->
+            anno.getArguments().stream()
+                .filter(t ->
+                    t instanceof AssignmentTree assignmentTree
+                        && ((IdentifierTree) assignmentTree.getVariable())
+                            .getName()
+                            .contentEquals("name"))
+                .findFirst()
+                .map(ele ->
+                    buildDescription(anno)
+                        .setMessage(
+                            "Setting @BugPattern.name to the class name of the check is"
+                                + " redundant")
+                        .addFix(SuggestedFixes.removeElement(ele, anno.getArguments(), state))
+                        .build()));
   }
 }

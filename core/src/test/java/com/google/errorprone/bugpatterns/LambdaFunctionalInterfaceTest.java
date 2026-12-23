@@ -23,7 +23,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/** {@link LambdaFunctionalInterface}Test */
+/// [LambdaFunctionalInterface]Test
 @RunWith(JUnit4.class)
 public class LambdaFunctionalInterfaceTest {
   private final CompilationTestHelper compilationHelper =
@@ -293,6 +293,14 @@ public class LambdaFunctionalInterfaceNegativeCases {
     public Double getMu() {
       return findOptimalMuLambda(mu -> 0L, 3.0);
     }
+  }
+
+  private static <O, P extends Number> O applyNumberTypeVar(P value, Function<P, O> fn) {
+    return fn.apply(value);
+  }
+
+  private static String applyFloat(float value, Function<Float, String> fn) {
+    return fn.apply(value);
   }
 }
 """)

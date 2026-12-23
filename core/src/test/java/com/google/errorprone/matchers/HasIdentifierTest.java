@@ -32,9 +32,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/**
- * @author cpovirk@google.com (Chris Povirk)
- */
+/// @author cpovirk@google.com (Chris Povirk)
 @RunWith(JUnit4.class)
 public class HasIdentifierTest extends CompilerBasedAbstractTest {
   final List<ScannerTest> tests = new ArrayList<>();
@@ -62,10 +60,9 @@ public class HasIdentifierTest extends CompilerBasedAbstractTest {
     assertCompiles(
         methodHasIdentifierMatching(
             /* shouldMatch= */ true,
-            hasIdentifier(
-                (IdentifierTree tree, VisitorState state) -> {
-                  return tree.getName().contentEquals("this");
-                })));
+            hasIdentifier((IdentifierTree tree, VisitorState state) -> {
+              return tree.getName().contentEquals("this");
+            })));
   }
 
   @Test
@@ -83,10 +80,9 @@ public class HasIdentifierTest extends CompilerBasedAbstractTest {
     assertCompiles(
         methodHasIdentifierMatching(
             /* shouldMatch= */ true,
-            hasIdentifier(
-                (IdentifierTree tree, VisitorState state) -> {
-                  return tree.getName().contentEquals("foo");
-                })));
+            hasIdentifier((IdentifierTree tree, VisitorState state) -> {
+              return tree.getName().contentEquals("foo");
+            })));
   }
 
   @Test
@@ -103,10 +99,9 @@ public class HasIdentifierTest extends CompilerBasedAbstractTest {
     assertCompiles(
         methodHasIdentifierMatching(
             /* shouldMatch= */ true,
-            hasIdentifier(
-                (IdentifierTree tree, VisitorState state) -> {
-                  return tree.getName().contentEquals("foo");
-                })));
+            hasIdentifier((IdentifierTree tree, VisitorState state) -> {
+              return tree.getName().contentEquals("foo");
+            })));
   }
 
   @Test
@@ -123,16 +118,13 @@ public class HasIdentifierTest extends CompilerBasedAbstractTest {
     assertCompiles(
         methodHasIdentifierMatching(
             /* shouldMatch= */ false,
-            hasIdentifier(
-                (IdentifierTree tree, VisitorState state) -> {
-                  return tree.getName().contentEquals("foo");
-                })));
+            hasIdentifier((IdentifierTree tree, VisitorState state) -> {
+              return tree.getName().contentEquals("foo");
+            })));
   }
 
-  /**
-   * Tests that the matcher doesn't throw an exception when applied to a tree that doesn't contain
-   * any identifiers or classes. Here, we apply the matcher to every LiteralTree.
-   */
+  /// Tests that the matcher doesn't throw an exception when applied to a tree that doesn't contain
+  /// any identifiers or classes. Here, we apply the matcher to every LiteralTree.
   @Test
   public void doesNotThrowWhenMatcherIsAppliedDirectlyToLiteral() {
     writeFile(
@@ -147,10 +139,9 @@ public class HasIdentifierTest extends CompilerBasedAbstractTest {
     assertCompiles(
         literalHasIdentifierMatching(
             /* shouldMatch= */ false,
-            hasIdentifier(
-                (IdentifierTree tree, VisitorState state) -> {
-                  return tree.getName().contentEquals("somethingElse");
-                })));
+            hasIdentifier((IdentifierTree tree, VisitorState state) -> {
+              return tree.getName().contentEquals("somethingElse");
+            })));
   }
 
   private abstract static class ScannerTest extends Scanner {

@@ -49,7 +49,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(
     summary = "Use parameter comments to document ambiguous literals",
     severity = SUGGESTION)
@@ -131,11 +131,9 @@ public class BooleanParameter extends BugChecker
   private static boolean hasParameterComment(ErrorProneToken token) {
     return token.comments().stream()
         .filter(c -> c.getStyle() == ErrorProneCommentStyle.BLOCK)
-        .anyMatch(
-            c ->
-                NamedParameterComment.PARAMETER_COMMENT_PATTERN
-                    .matcher(Comments.getTextFromComment(c))
-                    .matches());
+        .anyMatch(c ->
+            NamedParameterComment.parseParameterComment(Comments.getTextFromComment(c))
+                .isPresent());
   }
 
   private static boolean isBooleanLiteral(ExpressionTree tree) {

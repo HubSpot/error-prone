@@ -18,8 +18,8 @@ package com.google.errorprone.bugpatterns.time;
 import static com.google.errorprone.BugPattern.SeverityLevel.ERROR;
 import static com.google.errorprone.matchers.Matchers.instanceMethod;
 import static com.google.errorprone.matchers.Matchers.staticMethod;
-import static com.google.errorprone.matchers.ProtobufMatchers.PROTO_DURATION_CLASS;
-import static com.google.errorprone.matchers.ProtobufMatchers.PROTO_TIMESTAMP_CLASS;
+import static com.google.errorprone.matchers.ProtobufMatchers.PROTO_DURATION;
+import static com.google.errorprone.matchers.ProtobufMatchers.PROTO_TIMESTAMP;
 import static com.google.errorprone.suppliers.Suppliers.typeFromString;
 import static java.util.concurrent.TimeUnit.DAYS;
 import static java.util.concurrent.TimeUnit.HOURS;
@@ -50,10 +50,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Reports an error when a Duration or Instant is incorrectly decomposed in order to call an API
- * which accepts a {@code <long, TimeUnit>} pair.
- */
+/// Reports an error when a Duration or Instant is incorrectly decomposed in order to call an API
+/// which accepts a `<long, TimeUnit>` pair.
 @BugPattern(
     summary = "Unit mismatch when decomposing a Duration or Instant to call a <long, TimeUnit> API",
     severity = ERROR)
@@ -103,8 +101,8 @@ public final class DurationToLongTimeUnit extends BugChecker
           .put(instanceMethod().onDescendantOf(JODA_RDURATION).named("getMillis"), MILLISECONDS)
           .put(instanceMethod().onDescendantOf(JODA_RINSTANT).named("getMillis"), MILLISECONDS)
           // ProtoTime
-          .put(instanceMethod().onExactClass(PROTO_DURATION_CLASS).named("getSeconds"), SECONDS)
-          .put(instanceMethod().onExactClass(PROTO_TIMESTAMP_CLASS).named("getSeconds"), SECONDS)
+          .put(instanceMethod().onExactClass(PROTO_DURATION).named("getSeconds"), SECONDS)
+          .put(instanceMethod().onExactClass(PROTO_TIMESTAMP).named("getSeconds"), SECONDS)
           .buildOrThrow();
 
   private static final Matcher<ExpressionTree> TIME_UNIT_DECOMPOSITION =
@@ -166,10 +164,8 @@ public final class DurationToLongTimeUnit extends BugChecker
     return describeMatch(tree, fix);
   }
 
-  /**
-   * Given that this ExpressionTree's type is a {@link java.util.concurrent.TimeUnit}, return the
-   * TimeUnit it likely represents.
-   */
+  /// Given that this ExpressionTree's type is a [java.util.concurrent.TimeUnit], return the
+  /// TimeUnit it likely represents.
   static Optional<TimeUnit> getTimeUnit(ExpressionTree timeUnit) {
     if (timeUnit instanceof IdentifierTree identifierTree) { // e.g., SECONDS
       return Enums.getIfPresent(TimeUnit.class, identifierTree.getName().toString()).toJavaUtil();

@@ -35,7 +35,7 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 
-/** Check for calls to Joda-Time's {@code foo.toFoo()} and {@code new Foo(foo)}. */
+/// Check for calls to Joda-Time's `foo.toFoo()` and `new Foo(foo)`.
 @BugPattern(
     summary =
         "Use of Joda-Time's DateTime.toDateTime(), Duration.toDuration(), Instant.toInstant(), "
@@ -58,12 +58,11 @@ public final class JodaToSelf extends BugChecker
       Matchers.allOf(
           Matchers.anyOf(
               TYPE_NAMES.stream()
-                  .map(
-                      typeName ->
-                          Matchers.instanceMethod()
-                              .onExactClass("org.joda.time." + typeName)
-                              .named("to" + typeName)
-                              .withNoParameters())
+                  .map(typeName ->
+                      Matchers.instanceMethod()
+                          .onExactClass("org.joda.time." + typeName)
+                          .named("to" + typeName)
+                          .withNoParameters())
                   .collect(toImmutableList())),
           // Allow usage by JodaTime itself
           Matchers.not(Matchers.packageStartsWith("org.joda.time")));
@@ -72,11 +71,10 @@ public final class JodaToSelf extends BugChecker
       Matchers.allOf(
           Matchers.anyOf(
               Streams.concat(TYPE_NAMES.stream(), TYPES_WITHOUT_METHOD.stream())
-                  .map(
-                      typeName ->
-                          Matchers.constructor()
-                              .forClass("org.joda.time." + typeName)
-                              .withParameters("java.lang.Object"))
+                  .map(typeName ->
+                      Matchers.constructor()
+                          .forClass("org.joda.time." + typeName)
+                          .withParameters("java.lang.Object"))
                   .collect(toImmutableList())),
           // Allow usage by JodaTime itself
           Matchers.not(Matchers.packageStartsWith("org.joda.time")));

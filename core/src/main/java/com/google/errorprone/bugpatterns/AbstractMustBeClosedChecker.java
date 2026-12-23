@@ -21,6 +21,7 @@ import static com.google.errorprone.fixes.SuggestedFixes.prettyType;
 import static com.google.errorprone.fixes.SuggestedFixes.qualifyType;
 import static com.google.errorprone.matchers.Description.NO_MATCH;
 import static com.google.errorprone.matchers.Matchers.instanceMethod;
+import static com.google.errorprone.matchers.Matchers.isThrowingFunctionalInterface;
 import static com.google.errorprone.matchers.Matchers.symbolHasAnnotation;
 import static com.google.errorprone.matchers.Matchers.toType;
 import static com.google.errorprone.matchers.method.MethodMatchers.staticMethod;
@@ -40,6 +41,7 @@ import static com.google.errorprone.util.ASTHelpers.isInStaticInitializer;
 import static com.google.errorprone.util.ASTHelpers.isSameType;
 import static com.google.errorprone.util.ASTHelpers.isSubtype;
 import static com.google.errorprone.util.ASTHelpers.variableIsStaticFinal;
+import static com.google.errorprone.util.AnnotationNames.MUST_BE_CLOSED_ANNOTATION;
 
 import com.google.auto.value.AutoValue;
 import com.google.common.base.CaseFormat;
@@ -59,6 +61,7 @@ import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -75,20 +78,14 @@ import com.sun.tools.javac.code.Symbol.VarSymbol;
 import com.sun.tools.javac.code.Type;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.Stream;
 import javax.lang.model.element.ElementKind;
 
-/**
- * An abstract check for resources that must be closed; used by {@link StreamResourceLeak} and
- * {@link MustBeClosedChecker}.
- */
+/// An abstract check for resources that must be closed; used by [StreamResourceLeak] and
+/// [MustBeClosedChecker].
 public abstract class AbstractMustBeClosedChecker extends BugChecker {
-  private static final String MUST_BE_CLOSED_ANNOTATION_NAME =
-      MustBeClosed.class.getCanonicalName();
-
-  /** Matches trees annotated with {@link MustBeClosed}. */
+  /// Matches trees annotated with [MustBeClosed].
   protected static final Matcher<Tree> HAS_MUST_BE_CLOSED_ANNOTATION =
-      symbolHasAnnotation(MUST_BE_CLOSED_ANNOTATION_NAME);
+      symbolHasAnnotation(MUST_BE_CLOSED_ANNOTATION);
 
   private static final Matcher<ExpressionTree> CLOSE_METHOD =
       instanceMethod().onDescendantOf("java.lang.AutoCloseable").named("close");
@@ -100,7 +97,7 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
   static final class NameSuggester {
     private final Multiset<String> assignedNamesInThisMethod = HashMultiset.create();
 
-    /** Returns basename if there are no conflicts, then basename + "2", then basename + "3"... */
+    /// Returns basename if there are no conflicts, then basename + "2", then basename + "3"...
     String uniquifyName(String basename) {
       int numPreviousConflicts = assignedNamesInThisMethod.add(basename, 1);
       if (numPreviousConflicts == 0) {
@@ -111,9 +108,7 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
       return basename + (numPreviousConflicts + 1);
     }
 
-    /**
-     * @param tree must be either MethodInvocationTree or NewClassTree
-     */
+    /// @param tree must be either MethodInvocationTree or NewClassTree
     String suggestName(ExpressionTree tree) {
       String symbolName =
           switch (tree) {
@@ -126,9 +121,8 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
     }
   }
 
-  /**
-   * Scans a method body for invocations matching {@code matcher}, emitting them as a single fix.
-   */
+  /// Scans a method body for method invocations, constructor calls, and method or constructor
+  /// references matching `matcher`, emitting them as a single fix.
   protected Description scanEntireMethodFor(
       Matcher<? super ExpressionTree> matcher, MethodTree tree, VisitorState state) {
     BlockTree body = tree.getBody();
@@ -146,31 +140,36 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
         return null;
       }
 
-      private void visitNewClassOrMethodInvocation(ExpressionTree tree) {
+      private void visitResourceExpression(ExpressionTree tree) {
         VisitorState localState = state.withPath(getCurrentPath());
         if (matcher.matches(tree, localState)) {
-          matchNewClassOrMethodInvocation(tree, localState, suggester)
-              .ifPresent(
-                  change -> {
-                    fixBuilder.merge(change.otherFixes());
-                    change.closeBraceAfter().ifPresent(closeBraceLocations::add);
-                    if (firstIssuedFixLocation[0] == null) {
-                      // Attach the finding to the first invocation that broke the rules.
-                      firstIssuedFixLocation[0] = tree;
-                    }
-                  });
+          matchResourceExpression(tree, localState, suggester)
+              .ifPresent(change -> {
+                fixBuilder.merge(change.otherFixes());
+                change.closeBraceAfter().ifPresent(closeBraceLocations::add);
+                if (firstIssuedFixLocation[0] == null) {
+                  // Attach the finding to the first invocation that broke the rules.
+                  firstIssuedFixLocation[0] = tree;
+                }
+              });
         }
       }
 
       @Override
+      public Void visitMemberReference(MemberReferenceTree tree, Void unused) {
+        visitResourceExpression(tree);
+        return super.visitMemberReference(tree, null);
+      }
+
+      @Override
       public Void visitMethodInvocation(MethodInvocationTree tree, Void unused) {
-        visitNewClassOrMethodInvocation(tree);
+        visitResourceExpression(tree);
         return super.visitMethodInvocation(tree, null);
       }
 
       @Override
       public Void visitNewClass(NewClassTree tree, Void unused) {
-        visitNewClassOrMethodInvocation(tree);
+        visitResourceExpression(tree);
         return super.visitNewClass(tree, null);
       }
     }.scan(new TreePath(state.getPath(), body), null);
@@ -183,14 +182,12 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
     return describeMatch(firstIssuedFixLocation[0], fixBuilder.build());
   }
 
-  /**
-   * Error Prone's fix application logic doesn't like it when a fix suggests multiple identical
-   * insertions at the same position. This Change class breaks up a SuggestedFix into two parts: a
-   * position at which to insert a close brace, and a SuggestedFix of other related changes. We use
-   * this to aggregate all the suggested changes within a method, so that we can handle adding
-   * multiple try blocks with the same scope. Instead of emitting N fixes that each add a new
-   * close-brace at the end of that scope, we emit a single fix that adds N close braces.
-   */
+  /// Error Prone's fix application logic doesn't like it when a fix suggests multiple identical
+  /// insertions at the same position. This Change class breaks up a SuggestedFix into two parts: a
+  /// position at which to insert a close brace, and a SuggestedFix of other related changes. We use
+  /// this to aggregate all the suggested changes within a method, so that we can handle adding
+  /// multiple try blocks with the same scope. Instead of emitting N fixes that each add a new
+  /// close-brace at the end of that scope, we emit a single fix that adds N close braces.
   @AutoValue
   protected abstract static class Change {
     abstract SuggestedFix otherFixes();
@@ -205,11 +202,9 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
 
       abstract Change build();
 
-      /**
-       * A shortcut for {@code Optional.of(build())}. Many operations taking a Change expect an
-       * {@code Optional<Change>}, and if you have a Builder already, you're clearly not planning to
-       * return empty(), so this is a convenient way to make the Optional implicit.
-       */
+      /// A shortcut for `Optional.of(build())`. Many operations taking a Change expect an
+      /// `Optional<Change>`, and if you have a Builder already, you're clearly not planning to
+      /// return empty(), so this is a convenient way to make the Optional implicit.
       Optional<Change> wrapped() {
         return Optional.of(build());
       }
@@ -224,22 +219,37 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
     }
   }
 
-  /**
-   * Check that the expression {@code tree} occurs within the resource variable initializer of a
-   * try-with-resources statement.
-   */
-  private Optional<Change> matchNewClassOrMethodInvocation(
+  /// Checks that the resource produced by `tree` is closed: a method invocation or constructor call
+  /// must occur within the resource variable initializer of a try-with-resources statement (or
+  /// another supported pattern), and a method or constructor reference must implement a functional
+  /// interface method that is annotated `@MustBeClosed`.
+  private Optional<Change> matchResourceExpression(
       ExpressionTree tree, VisitorState state, NameSuggester suggester) {
     if (isInStaticInitializer(state)) {
       return Optional.empty();
     }
     return checkClosed(tree, state, suggester)
-        .filter(
-            unusedFix ->
-                !(UnusedReturnValueMatcher.expectedExceptionTest(state)
-                    || UnusedReturnValueMatcher.mockitoInvocation(tree, state)
-                    || MOCKITO_MATCHER.matches(state.getPath().getParentPath().getLeaf(), state)
-                    || exemptChange(tree, state)));
+        .filter(unusedFix ->
+            !(exceptionTesting(tree, state)
+                || UnusedReturnValueMatcher.mockitoInvocation(tree, state)
+                || MOCKITO_MATCHER.matches(state.getPath().getParentPath().getLeaf(), state)
+                || exemptChange(tree, state)));
+  }
+
+  /// Returns true if `tree` is in a context that is commonly used to test that code throws, such as
+  /// `assertThrows(FooException.class, () -> createResource())` or
+  /// `assertThrows(FooException.class, Resource::new)`.
+  ///
+  /// This is a syntactic heuristic, so it can be wrong in both directions. It exempts `tree` even
+  /// if something else in that context is what throws, such as `use` in
+  /// `assertThrows(FooException.class, () -> { use(createResource()); })`, and any method or
+  /// constructor reference whose functional interface is one that exception-testing APIs accept
+  /// (such as JUnit's `ThrowingRunnable`), even if it is not passed to one of those APIs. It also
+  /// misses exception-testing APIs whose functional interfaces it does not recognize.
+  private static boolean exceptionTesting(ExpressionTree tree, VisitorState state) {
+    return UnusedReturnValueMatcher.expectedExceptionTest(state)
+        || (tree instanceof MemberReferenceTree
+            && isThrowingFunctionalInterface(getType(tree), state));
   }
 
   @ForOverride
@@ -249,6 +259,11 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
 
   private Optional<Change> checkClosed(
       ExpressionTree tree, VisitorState state, NameSuggester suggester) {
+    if (tree instanceof MemberReferenceTree) {
+      // A method or constructor reference produces a new resource every time the functional
+      // interface method is invoked, so it is checked like a lambda that returns the resource.
+      return checkFunctionalExpression(tree, state);
+    }
     MethodTree callerMethodTree = findEnclosingMethod(state);
     TreePath path = state.getPath();
     OUTER:
@@ -274,7 +289,7 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
           return Change.of(
               SuggestedFix.builder()
                   .prefixWith(callerMethodTree, "@MustBeClosed\n")
-                  .addImport(MustBeClosed.class.getCanonicalName())
+                  .addImport("com.google.errorprone.annotations.MustBeClosed")
                   .build());
         }
         case LambdaExpressionTree lambdaExpressionTree -> {
@@ -341,9 +356,17 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
       // Apparently we're not inside a lambda?!
       return findingWithNoFix();
     }
+    return checkFunctionalExpression(lambda, state);
+  }
+
+  /// Checks a lambda or method reference that produces a resource. This is only allowed if the
+  /// functional interface method it implements is annotated `@MustBeClosed`, which makes the
+  /// callers of that method responsible for closing the resource.
+  private static Optional<Change> checkFunctionalExpression(
+      ExpressionTree functionalExpression, VisitorState state) {
     if (hasAnnotation(
-        state.getTypes().findDescriptorSymbol(getType(lambda).tsym),
-        MUST_BE_CLOSED_ANNOTATION_NAME,
+        state.getTypes().findDescriptorSymbol(getType(functionalExpression).tsym),
+        MUST_BE_CLOSED_ANNOTATION,
         state)) {
       return Optional.empty();
     }
@@ -500,11 +523,8 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
         .wrapped();
   }
 
-  /**
-   * Returns true if {@code decorator} is the instantiation of an {@link AutoCloseable} decorator
-   * type that decorates the given {@code resource} and always closes the decorated {@code resource}
-   * when closed.
-   */
+  /// Returns true if `decorator` is the instantiation of an [AutoCloseable] decorator type that
+  /// decorates the given `resource` and always closes the decorated `resource` when closed.
   private static boolean isClosingDecorator(
       NewClassTree decorator, Tree resource, VisitorState state) {
     if (decorator.getArguments().isEmpty()
@@ -526,5 +546,5 @@ public abstract class AbstractMustBeClosedChecker extends BugChecker {
         .anyMatch(value -> isSubtype(decoratorType, state.getTypeFromString(value), state));
   }
 
-  private static final ClassName STREAM = ClassName.of(Stream.class.getName());
+  private static final ClassName STREAM = ClassName.of("java.util.stream.Stream");
 }

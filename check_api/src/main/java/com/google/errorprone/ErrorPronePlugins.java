@@ -28,7 +28,7 @@ import com.google.errorprone.scanner.ScannerSupplier;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
 import com.sun.tools.javac.util.Context;
 
-/** Loads custom Error Prone checks from the annotation processor classpath. */
+/// Loads custom Error Prone checks from the annotation processor classpath.
 public final class ErrorPronePlugins {
 
   public static ScannerSupplier loadPlugins(ScannerSupplier scannerSupplier, ErrorProneOptions options, Context context) {

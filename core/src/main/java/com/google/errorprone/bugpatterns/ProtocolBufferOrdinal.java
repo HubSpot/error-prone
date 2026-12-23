@@ -18,7 +18,7 @@ package com.google.errorprone.bugpatterns;
 
 import static com.google.errorprone.BugPattern.SeverityLevel.ERROR;
 import static com.google.errorprone.matchers.Matchers.instanceMethod;
-import static com.google.errorprone.matchers.ProtobufMatchers.ENUM_LITE_CLASS;
+import static com.google.errorprone.matchers.ProtobufMatchers.ENUM_LITE;
 
 import com.google.errorprone.BugPattern;
 import com.google.errorprone.VisitorState;
@@ -28,18 +28,16 @@ import com.google.errorprone.matchers.Matcher;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 
-/**
- * Points out if #ordinal() is called on a Protocol Buffer Enum.
- *
- * @author bhagwani@google.com (Sumit Bhagwani)
- */
+/// Points out if #ordinal() is called on a Protocol Buffer Enum.
+///
+/// @author bhagwani@google.com (Sumit Bhagwani)
 @BugPattern(
     summary = "To get the tag number of a protocol buffer enum, use getNumber() instead.",
     severity = ERROR)
 public class ProtocolBufferOrdinal extends BugChecker implements MethodInvocationTreeMatcher {
 
   private static final Matcher<ExpressionTree> PROTO_ENUM_ORDINAL =
-      instanceMethod().onDescendantOf(ENUM_LITE_CLASS).named("ordinal").withNoParameters();
+      instanceMethod().onDescendantOf(ENUM_LITE).named("ordinal").withNoParameters();
 
   @Override
   public Description matchMethodInvocation(

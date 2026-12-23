@@ -36,7 +36,7 @@ import com.sun.source.tree.Tree;
 import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import com.sun.tools.javac.util.Name;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(
     name = "DangerousLiteralNull",
     summary = "This method is null-hostile: passing a null literal to it is always wrong",
@@ -61,29 +61,27 @@ public class DangerousLiteralNullChecker extends BugChecker implements LiteralTr
   }
 
   private static final Supplier<ImmutableList<NullReplacementRule>> RULES =
-      VisitorState.memoize(
-          state ->
-              ImmutableList.of(
-                  NullReplacementRule.builder()
-                      .setKlass(state.getName("java.util.Optional"))
-                      .setMethod(state.getName("orElseGet"))
-                      .setReplacementBody("orElse(null)")
-                      .build(),
-                  NullReplacementRule.builder()
-                      .setKlass(state.getName("java.util.Optional"))
-                      .setMethod(state.getName("orElseThrow"))
-                      .setReplacementBody("orElseThrow(NullPointerException::new)")
-                      .build()));
+      VisitorState.memoize(state ->
+          ImmutableList.of(
+              NullReplacementRule.builder()
+                  .setKlass(state.getName("java.util.Optional"))
+                  .setMethod(state.getName("orElseGet"))
+                  .setReplacementBody("orElse(null)")
+                  .build(),
+              NullReplacementRule.builder()
+                  .setKlass(state.getName("java.util.Optional"))
+                  .setMethod(state.getName("orElseThrow"))
+                  .setReplacementBody("orElseThrow(NullPointerException::new)")
+                  .build()));
 
   private static final Supplier<ImmutableTable<Name, Name, String>> RULE_LOOKUP =
-      VisitorState.memoize(
-          state -> {
-            ImmutableTable.Builder<Name, Name, String> builder = ImmutableTable.builder();
-            for (NullReplacementRule rule : RULES.get(state)) {
-              builder.put(rule.klass(), rule.method(), rule.replacementBody());
-            }
-            return builder.buildOrThrow();
-          });
+      VisitorState.memoize(state -> {
+        ImmutableTable.Builder<Name, Name, String> builder = ImmutableTable.builder();
+        for (NullReplacementRule rule : RULES.get(state)) {
+          builder.put(rule.klass(), rule.method(), rule.replacementBody());
+        }
+        return builder.buildOrThrow();
+      });
 
   @Override
   public Description matchLiteral(LiteralTree tree, VisitorState state) {

@@ -42,7 +42,7 @@ import java.util.Collections;
 import java.util.Optional;
 import javax.inject.Inject;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(
     name = "ImmutableAnnotationChecker",
     altNames = "Immutable",
@@ -91,7 +91,7 @@ public class ImmutableAnnotationChecker extends BugChecker implements ClassTreeM
 
     Violation info =
         immutableAnalysisFactory
-            .create(this::isSuppressed, state, ImmutableSet.of(IMMUTABLE_ANNOTATION))
+            .create(this::isSuppressed, state, ImmutableSet.of(IMMUTABLE_ANNOTATION.toString()))
             .checkForImmutability(
                 Optional.of(tree), ImmutableSet.of(), getType(tree), this::describeClass);
 

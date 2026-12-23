@@ -22,7 +22,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/** Unit tests for {@link AlmostJavadoc} bug pattern. */
+/// Unit tests for [AlmostJavadoc] bug pattern.
 @RunWith(JUnit4.class)
 public final class AlmostJavadocTest {
   private final BugCheckerRefactoringTestHelper refactoring =
@@ -279,6 +279,57 @@ public final class AlmostJavadocTest {
                   void bar() {}
                 }
               }
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void lineCommentEndingInStarSlash() {
+    refactoring
+        .addInputLines(
+            "Test.java",
+            """
+            public class Test {
+              // Foo {@link Test}. */
+              void foo() {}
+            }
+            """)
+        .addOutputLines(
+            "Test.java",
+            """
+            public class Test {
+              /** Foo {@link Test}. */
+              void foo() {}
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void unicodeEscapedCommentEnd() {
+    helper
+        .addSourceLines(
+            "Test.java",
+            """
+            public class Test {
+              // BUG: Diagnostic contains:
+              /* Foo {@link Test}. *\\u002f
+              void foo() {}
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void tagInStringLiteral() {
+    helper
+        .addSourceLines(
+            "Test.java",
+            """
+            public class Test {
+              String s = "/* {@link Test} */";
+              void foo() {}
             }
             """)
         .doTest();

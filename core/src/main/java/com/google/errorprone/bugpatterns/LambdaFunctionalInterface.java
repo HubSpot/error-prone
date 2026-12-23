@@ -28,6 +28,8 @@ import static java.util.Optional.ofNullable;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableMultimap;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Sets;
 import com.google.errorprone.BugPattern;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker.MethodTreeMatcher;
@@ -44,11 +46,10 @@ import com.sun.source.util.TreeScanner;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import com.sun.tools.javac.code.Type;
+import com.sun.tools.javac.code.TypeTag;
 import java.util.Optional;
 
-/**
- * @author amesbah@google.com (Ali Mesbah)
- */
+/// @author amesbah@google.com (Ali Mesbah)
 @BugPattern(
     summary =
         "Use Java's utility functional interfaces instead of Function<A, B> for primitive types.",
@@ -118,29 +119,28 @@ public class LambdaFunctionalInterface extends BugChecker implements MethodTreeM
           .put("java.util.function.ToLongFunction<T>", "applyAsLong")
           .buildOrThrow();
 
-  /**
-   * Identifies methods with parameters that have a generic argument with Int, Long, or Double. If
-   * pre-conditions are met, it refactors them to the primitive specializations.
-   *
-   * <pre>PreConditions:
-   * (1): The method declaration has to be private (to do a safe refactoring)
-   * (2): Its parameters have to meet the following conditions:
-   *    2.1 Contain type java.util.function.Function
-   *    2.2 At least one argument type of the Function must be subtype of Number
-   * (3): All its invocations in the top-level enclosing class have to meet the following
-   * conditions as well:
-   *    3.1: lambda argument of Kind.LAMBDA_EXPRESSION
-   *    3.2: same as 2.1
-   *    3.3: same as 2.2
-   * </pre>
-   *
-   * <pre>
-   * Refactoring Changes for matched methods:
-   * (1) Add the imports
-   * (2) Change the method signature to use utility function instead of Function
-   * (3) Find and change the 'apply' calls to the corresponding applyAsT
-   * </pre>
-   */
+  /// Identifies methods with parameters that have a generic argument with Int, Long, or Double. If
+  /// pre-conditions are met, it refactors them to the primitive specializations.
+  ///
+  /// ```
+  /// PreConditions:
+  /// (1): The method declaration has to be private (to do a safe refactoring)
+  /// (2): Its parameters have to meet the following conditions:
+  ///    2.1 Contain type java.util.function.Function
+  ///    2.2 At least one argument type of the Function must be Integer, Long, or Double
+  /// (3): All its invocations in the top-level enclosing class have to meet the following
+  /// conditions as well:
+  ///    3.1: lambda argument of Kind.LAMBDA_EXPRESSION
+  ///    3.2: same as 2.1
+  ///    3.3: same as 2.2
+  /// ```
+  ///
+  /// ```
+  /// Refactoring Changes for matched methods:
+  /// (1) Add the imports
+  /// (2) Change the method signature to use utility function instead of Function
+  /// (3) Find and change the 'apply' calls to the corresponding applyAsT
+  /// ```
   @Override
   public Description matchMethod(MethodTree tree, VisitorState state) {
 
@@ -154,10 +154,7 @@ public class LambdaFunctionalInterface extends BugChecker implements MethodTreeM
     ImmutableList<Tree> params =
         tree.getParameters().stream()
             .filter(param -> hasFunctionAsArg(param, state))
-            .filter(
-                param ->
-                    isFunctionArgSubtypeOf(param, 0, JAVA_LANG_NUMBER.get(state), state)
-                        || isFunctionArgSubtypeOf(param, 1, JAVA_LANG_NUMBER.get(state), state))
+            .filter(param -> hasIntLongOrDoubleArg(param, state))
             .collect(toImmutableList());
 
     // preconditions (2) and (3)
@@ -168,14 +165,12 @@ public class LambdaFunctionalInterface extends BugChecker implements MethodTreeM
     SuggestedFix.Builder fixBuilder = SuggestedFix.builder();
     for (Tree param : params) {
       getMappingForFunctionFromTree(param)
-          .ifPresent(
-              mappedFunction -> {
-                fixBuilder.addImport(getImportName(mappedFunction));
-                fixBuilder.replace(
-                    param,
-                    getFunctionName(mappedFunction) + " " + ASTHelpers.getSymbol(param).name);
-                refactorInternalApplyMethods(tree, fixBuilder, param, mappedFunction);
-              });
+          .ifPresent(mappedFunction -> {
+            fixBuilder.addImport(getImportName(mappedFunction));
+            fixBuilder.replace(
+                param, getFunctionName(mappedFunction) + " " + ASTHelpers.getSymbol(param).name);
+            refactorInternalApplyMethods(tree, fixBuilder, param, mappedFunction);
+          });
     }
 
     return describeMatch(tree, fixBuilder.build());
@@ -184,25 +179,23 @@ public class LambdaFunctionalInterface extends BugChecker implements MethodTreeM
   private void refactorInternalApplyMethods(
       MethodTree tree, SuggestedFix.Builder fixBuilder, Tree param, String mappedFunction) {
     getMappingForApply(mappedFunction)
-        .ifPresent(
-            apply -> {
-              tree.accept(
-                  new TreeScanner<Void, Void>() {
-                    @Override
-                    public Void visitMethodInvocation(MethodInvocationTree callTree, Void unused) {
-                      if (getSymbol(callTree).name.contentEquals("apply")) {
-                        Symbol receiverSym = getSymbol(getReceiver(callTree));
-                        if (receiverSym != null
-                            && receiverSym.equals(ASTHelpers.getSymbol(param))) {
-                          fixBuilder.replace(
-                              callTree.getMethodSelect(), receiverSym.name + "." + apply);
-                        }
-                      }
-                      return super.visitMethodInvocation(callTree, null);
+        .ifPresent(apply -> {
+          tree.accept(
+              new TreeScanner<Void, Void>() {
+                @Override
+                public Void visitMethodInvocation(MethodInvocationTree callTree, Void unused) {
+                  if (getSymbol(callTree).name.contentEquals("apply")) {
+                    Symbol receiverSym = getSymbol(getReceiver(callTree));
+                    if (receiverSym != null && receiverSym.equals(ASTHelpers.getSymbol(param))) {
+                      fixBuilder.replace(
+                          callTree.getMethodSelect(), receiverSym.name + "." + apply);
                     }
-                  },
-                  null);
-            });
+                  }
+                  return super.visitMethodInvocation(callTree, null);
+                }
+              },
+              null);
+        });
   }
 
   private boolean methodCallsMeetConditions(Symbol sym, VisitorState state) {
@@ -218,10 +211,7 @@ public class LambdaFunctionalInterface extends BugChecker implements MethodTreeM
       if (methodInvocationTree.getArguments().stream()
           .filter(a -> a instanceof LambdaExpressionTree)
           .filter(a -> hasFunctionAsArg(a, state))
-          .noneMatch(
-              a ->
-                  isFunctionArgSubtypeOf(a, 0, JAVA_LANG_NUMBER.get(state), state)
-                      || isFunctionArgSubtypeOf(a, 1, JAVA_LANG_NUMBER.get(state), state))) {
+          .noneMatch(a -> hasIntLongOrDoubleArg(a, state))) {
         return false;
       }
     }
@@ -261,10 +251,12 @@ public class LambdaFunctionalInterface extends BugChecker implements MethodTreeM
         ASTHelpers.getType(param), JAVA_UTIL_FUNCTION_FUNCTION.get(state), state);
   }
 
-  private static boolean isFunctionArgSubtypeOf(
-      Tree param, int argIndex, Type type, VisitorState state) {
-    return ASTHelpers.isSubtype(
-        ASTHelpers.getType(param).getTypeArguments().get(argIndex), type, state);
+  private static final ImmutableSet<TypeTag> INT_LONG_DOUBLE =
+      Sets.immutableEnumSet(TypeTag.INT, TypeTag.LONG, TypeTag.DOUBLE);
+
+  private static boolean hasIntLongOrDoubleArg(Tree tree, VisitorState state) {
+    return ASTHelpers.getType(tree).getTypeArguments().stream()
+        .anyMatch(arg -> INT_LONG_DOUBLE.contains(state.getTypes().unboxedType(arg).getTag()));
   }
 
   private static Optional<String> getMappingForFunctionFromTree(Tree param) {
@@ -288,8 +280,6 @@ public class LambdaFunctionalInterface extends BugChecker implements MethodTreeM
 
     return (cutPosition < 0) ? fullyQualifiedName : fullyQualifiedName.substring(0, cutPosition);
   }
-
-  private static final Supplier<Type> JAVA_LANG_NUMBER = typeFromString("java.lang.Number");
 
   private static final Supplier<Type> JAVA_UTIL_FUNCTION_FUNCTION =
       typeFromString(JAVA_UTIL_FUNCTION_FUNCTION_NAME);

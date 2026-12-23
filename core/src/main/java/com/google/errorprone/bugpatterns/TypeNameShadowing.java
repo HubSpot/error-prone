@@ -49,11 +49,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-/**
- * Warns when a type parameter shadows another type name in scope.
- *
- * @author bennostein@google.com (Benno Stein)
- */
+/// Warns when a type parameter shadows another type name in scope.
+///
+/// @author bennostein@google.com (Benno Stein)
 @BugPattern(
     summary = "Type parameter declaration shadows another named type",
     severity = WARNING,
@@ -76,10 +74,8 @@ public class TypeNameShadowing extends BugChecker implements MethodTreeMatcher, 
     return findShadowedTypes(tree, tree.getTypeParameters(), state);
   }
 
-  /**
-   * Returns a list of type symbols in the scope enclosing {@code env} guaranteeing that, when two
-   * symbols share a simple name, the shadower precedes the shadow-ee
-   */
+  /// Returns a list of type symbols in the scope enclosing `env` guaranteeing that, when two
+  /// symbols share a simple name, the shadower precedes the shadow-ee
   private static Iterable<Symbol> typesInEnclosingScope(
       Env<AttrContext> env, PackageSymbol javaLang) {
     // Collect all visible type names declared in this source file by ascending lexical scopes,
@@ -87,17 +83,14 @@ public class TypeNameShadowing extends BugChecker implements MethodTreeMatcher, 
     // (otherwise, every type parameter spuriously shadows itself)
     ImmutableList<Symbol> localSymbolsInScope =
         Streams.stream(env)
-            .map(
-                ctx ->
-                    ctx.tree.getTag() == Tag.CLASSDEF
-                        ? ASTHelpers.getSymbol(ctx.tree).members().getSymbols()
-                        : ctx.info.getLocalElements())
-            .flatMap(
-                symbols ->
-                    Streams.stream(symbols)
-                        .filter(
-                            sym ->
-                                sym instanceof TypeSymbol && !(sym instanceof TypeVariableSymbol)))
+            .map(ctx ->
+                ctx.tree.getTag() == Tag.CLASSDEF
+                    ? ASTHelpers.getSymbol(ctx.tree).members().getSymbols()
+                    : ctx.info.getLocalElements())
+            .flatMap(symbols ->
+                Streams.stream(symbols)
+                    .filter(
+                        sym -> sym instanceof TypeSymbol && !(sym instanceof TypeVariableSymbol)))
             .collect(ImmutableList.toImmutableList());
 
     // Concatenate with all visible type names declared in other source files:
@@ -109,7 +102,7 @@ public class TypeNameShadowing extends BugChecker implements MethodTreeMatcher, 
         env.toplevel.packge.members().getSymbols()); // Siblings in class hierarchy
   }
 
-  /** Iterate through a list of type parameters, looking for type names shadowed by any of them. */
+  /// Iterate through a list of type parameters, looking for type names shadowed by any of them.
   private Description findShadowedTypes(
       Tree tree, List<? extends TypeParameterTree> typeParameters, VisitorState state) {
 
@@ -124,14 +117,13 @@ public class TypeNameShadowing extends BugChecker implements MethodTreeMatcher, 
 
     ImmutableList<Symbol> shadowedTypes =
         typeParameters.stream()
-            .map(
-                param ->
-                    Iterables.tryFind(
-                            enclosingTypes,
-                            sym ->
-                                sym.getSimpleName()
-                                    .equals(ASTHelpers.getType(param).tsym.getSimpleName()))
-                        .orNull())
+            .map(param ->
+                Iterables.tryFind(
+                        enclosingTypes,
+                        sym ->
+                            sym.getSimpleName()
+                                .equals(ASTHelpers.getType(param).tsym.getSimpleName()))
+                    .orNull())
             .filter(Objects::nonNull)
             .collect(ImmutableList.toImmutableList());
 
@@ -151,13 +143,12 @@ public class TypeNameShadowing extends BugChecker implements MethodTreeMatcher, 
     SuggestedFix.Builder fixBuilder = SuggestedFix.builder();
     shadowedTypes.stream()
         .filter(tv -> TypeParameterNamingClassification.classify(tv.name.toString()).isValidName())
-        .map(
-            tv ->
-                SuggestedFixes.renameTypeParameter(
-                    TypeParameterShadowing.typeParameterInList(typeParameters, tv),
-                    tree,
-                    TypeParameterShadowing.replacementTypeVarName(tv.name, visibleNames),
-                    state))
+        .map(tv ->
+            SuggestedFixes.renameTypeParameter(
+                TypeParameterShadowing.typeParameterInList(typeParameters, tv),
+                tree,
+                TypeParameterShadowing.replacementTypeVarName(tv.name, visibleNames),
+                state))
         .forEach(fixBuilder::merge);
 
     descBuilder.addFix(fixBuilder.build());
@@ -167,12 +158,8 @@ public class TypeNameShadowing extends BugChecker implements MethodTreeMatcher, 
   private static String buildMessage(List<Symbol> shadowedTypes) {
     return "Found type parameters shadowing other declared types:\n\t"
         + shadowedTypes.stream()
-            .map(
-                sym ->
-                    "Type parameter "
-                        + sym.getSimpleName()
-                        + " shadows visible type "
-                        + sym.flatName())
+            .map(sym ->
+                "Type parameter " + sym.getSimpleName() + " shadows visible type " + sym.flatName())
             .collect(Collectors.joining("\n\t"));
   }
 }

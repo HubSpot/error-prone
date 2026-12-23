@@ -27,7 +27,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/** Tests for {@link IfChainToSwitch}. */
+/// Tests for [IfChainToSwitch].
 @RunWith(JUnit4.class)
 public final class IfChainToSwitchTest {
   private static final String SUIT =
@@ -2897,6 +2897,29 @@ public final class IfChainToSwitchTest {
                 System.out.println("yo");
                 if (suit instanceof String) {
                   System.out.println("It's a string!");
+                } else throw new AssertionError();
+              }
+            }
+            """)
+        .setArgs(ENABLE_MAIN, DISABLE_SAFE, MIN_CHAIN_LENGTH_3)
+        .doTest();
+  }
+
+  @Test
+  public void ifChain_lengthTwoWithMinChainLengthThree_noError() {
+    // A chain of length two is below the minimum chain length
+    helper
+        .addSourceLines(
+            "Test.java",
+            """
+            class Test {
+              public void foo(Suit s) {
+                Object suit = s;
+                System.out.println("hello");
+                if (suit instanceof String) {
+                  System.out.println("It's a string!");
+                } else if (suit instanceof Number) {
+                  System.out.println("It's a number!");
                 } else throw new AssertionError();
               }
             }
@@ -5860,7 +5883,7 @@ class Test {
         .doTest();
   }
 
-  /** Substitute underscore for {@code unused} variables, if supported. */
+  /// Substitute underscore for `unused` variables, if supported.
   private static String maybeChangeToUnnamedVariable(String s) {
     if (Runtime.version().feature() >= 22) {
       return s.replace(" unused", " _");
@@ -5963,11 +5986,70 @@ class Test {
         .doTest();
   }
 
-  /**
-   * Asserts that there is exactly one suggested fix and returns it.
-   *
-   * <p>Similar to {@code FixChoosers.FIRST}, but also asserts that there is exactly one fix.
-   */
+  @Test
+  public void ifChain_notFirstCase_deletedDeclarationUnusedInLaterCase_error() {
+    // Like `ifChain_deletedDeclarationUnusedInLaterCase_error`, but the chain is not in the first
+    // case.  Only the cases after `case 2` matter: `case 2` itself refers to `y`, but it is the
+    // case from which `y` is deleted, along with that reference
+    refactoringHelper
+        .addInputLines(
+            "Test.java",
+            """
+            class Test {
+              int f(int x, Object o) {
+                switch (x) {
+                  case 1:
+                    return 9;
+                  case 2:
+                    if (o instanceof String s) {
+                      return 1;
+                    } else if (o instanceof Integer i) {
+                      return 2;
+                    } else if (o instanceof Object obj) {
+                      return 3;
+                    }
+                    int y = 5;
+                    return y;
+                  default:
+                    return 0;
+                }
+              }
+            }
+            """)
+        .addOutputLines(
+            "Test.java",
+            """
+            class Test {
+              int f(int x, Object o) {
+                switch (x) {
+                  case 1:
+                    return 9;
+                  case 2:
+                    switch (o) {
+                      case String s -> {
+                        return 1;
+                      }
+                      case Integer i -> {
+                        return 2;
+                      }
+                      case Object obj -> {
+                        return 3;
+                      }
+                    }
+                  default:
+                    return 0;
+                }
+              }
+            }
+            """)
+        .setArgs(ENABLE_MAIN, DISABLE_SAFE, MIN_CHAIN_LENGTH_3)
+        .setFixChooser(IfChainToSwitchTest::assertOneFixAndChoose)
+        .doTest();
+  }
+
+  /// Asserts that there is exactly one suggested fix and returns it.
+  ///
+  /// Similar to `FixChoosers.FIRST`, but also asserts that there is exactly one fix.
   public static Fix assertOneFixAndChoose(List<Fix> fixes) {
     assertThat(fixes).hasSize(1);
     return fixes.get(0);

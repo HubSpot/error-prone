@@ -40,7 +40,6 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 import com.google.errorprone.BugPattern;
-import com.google.errorprone.ClassName;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker.AssignmentTreeMatcher;
 import com.google.errorprone.bugpatterns.BugChecker.VariableTreeMatcher;
@@ -69,9 +68,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.lang.model.element.Modifier;
 
-/**
- * Discourage manual initialization or assignment to fields annotated with framework annotations.
- */
+/// Discourage manual initialization or assignment to fields annotated with framework annotations.
 // TODO: b/447474042 - All diagnostics should customize the message to mention the specific
 // annotation
 @BugPattern(
@@ -100,18 +97,15 @@ public final class UnnecessaryAssignment extends BugChecker
                   .collect(toImmutableList())),
           not(UnnecessaryAssignment::isOptionalInject));
 
-  /** Returns true if the tree is annotated with @com.google.inject.Inject(optional = true). */
+  /// Returns true if the tree is annotated with @com.google.inject.Inject(optional = true).
   private static boolean isOptionalInject(Tree tree, VisitorState state) {
     var symbol = getSymbol(tree);
-    var compound = symbol.attribute(GUICE_INJECT.symbol(state));
+    var compound = symbol.attribute(InjectMatchers.GUICE_INJECT_ANNOTATION.symbol(state));
     if (compound == null) {
       return false;
     }
     return getBooleanValue(compound, "optional").orElse(false);
   }
-
-  private static final ClassName GUICE_INJECT =
-      ClassName.of(InjectMatchers.GUICE_INJECT_ANNOTATION);
 
   private static final Matcher<ExpressionTree> MOCK_FACTORY =
       staticMethod().onClass("org.mockito.Mockito").named("mock");
@@ -201,12 +195,10 @@ public final class UnnecessaryAssignment extends BugChecker
       }
       AnnotationTree annotationToRemove =
           tree.getModifiers().getAnnotations().stream()
-              .filter(
-                  anno ->
-                      FRAMEWORK_ANNOTATIONS.stream()
-                          .anyMatch(
-                              fanno ->
-                                  isSubtype(getType(anno), state.getTypeFromString(fanno), state)))
+              .filter(anno ->
+                  FRAMEWORK_ANNOTATIONS.stream()
+                      .anyMatch(
+                          fanno -> isSubtype(getType(anno), state.getTypeFromString(fanno), state)))
               .findFirst()
               .get();
       return description

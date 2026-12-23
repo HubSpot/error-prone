@@ -33,7 +33,7 @@ import com.sun.source.tree.IfTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.SimpleTreeVisitor;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(
     summary = "This break is unnecessary, fallthrough does not occur in -> switches",
     severity = WARNING)
@@ -48,10 +48,8 @@ public class UnnecessaryBreakInSwitch extends BugChecker implements BugChecker.C
     if (unnecessaryBreaks.isEmpty()) {
       return NO_MATCH;
     }
-    unnecessaryBreaks.forEach(
-        unnecessaryBreak ->
-            state.reportMatch(
-                describeMatch(unnecessaryBreak, SuggestedFix.delete(unnecessaryBreak))));
+    unnecessaryBreaks.forEach(unnecessaryBreak ->
+        state.reportMatch(describeMatch(unnecessaryBreak, SuggestedFix.delete(unnecessaryBreak))));
     return NO_MATCH;
   }
 

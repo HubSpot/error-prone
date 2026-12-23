@@ -40,7 +40,7 @@ import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import com.sun.tools.javac.code.Symbol.VarSymbol;
 import java.util.stream.Stream;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(
     summary = "Non-standard parameter comment; prefer `/* paramName= */ arg`",
     severity = SUGGESTION)
@@ -72,9 +72,8 @@ public class ParameterComment extends BugChecker
             Stream.iterate(getLast(symbol.getParameters()), x -> x)),
         (commented, param) -> {
           if (commented.beforeComments().stream()
-              .anyMatch(
-                  c ->
-                      getTextFromComment(c).replace(" ", "").equals(param.getSimpleName() + "="))) {
+              .anyMatch(c ->
+                  getTextFromComment(c).replace(" ", "").equals(param.getSimpleName() + "="))) {
             return;
           }
           ImmutableList<ErrorProneComment> comments =

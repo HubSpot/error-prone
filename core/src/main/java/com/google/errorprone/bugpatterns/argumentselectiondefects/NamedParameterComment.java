@@ -16,6 +16,8 @@
 
 package com.google.errorprone.bugpatterns.argumentselectiondefects;
 
+import static javax.lang.model.SourceVersion.isIdentifier;
+
 import com.google.common.base.CharMatcher;
 import com.google.common.collect.Streams;
 import com.google.errorprone.util.Commented;
@@ -26,39 +28,50 @@ import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.stream.Stream;
-import org.safere.Matcher;
 import org.safere.Pattern;
 
-/**
- * Helper methods for checking if a commented argument matches a formal parameter and for generating
- * comments in the right format.
- *
- * <p>We look for a <i>NamedParameterComment</i>: this is the last block comment before the argument
- * which ends with an equals sign.
- */
+/// Helper methods for checking if a commented argument matches a formal parameter and for
+/// generating comments in the right format.
+///
+/// We look for a *NamedParameterComment*: this is the last block comment before the argument which
+/// ends with an equals sign.
 public final class NamedParameterComment {
 
-  public static final Pattern PARAMETER_COMMENT_PATTERN =
-      Pattern.compile(
-          "\\s*(\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*)(\\Q...\\E)?\\s*=\\s*");
+  private static final CharMatcher ASCII_WHITESPACE = CharMatcher.anyOf(" \t\n\u000b\f\r");
+
+  /// A parsed `/* name= */` or `/* name...= */` parameter comment.
+  public record ParsedParameterComment(String name, boolean varargs) {}
+
+  /// Parses the text of a block comment (without the surrounding `/*` and `*/`) as a named
+  /// parameter comment of the form `\s*(identifier)(\Q...\E)?\s*=\s*`.
+  public static Optional<ParsedParameterComment> parseParameterComment(String s) {
+    s = ASCII_WHITESPACE.trimFrom(s);
+    if (!s.endsWith("=")) {
+      return Optional.empty();
+    }
+    s = ASCII_WHITESPACE.trimTrailingFrom(s.substring(0, s.length() - 1));
+    boolean varargs = s.endsWith("...");
+    if (varargs) {
+      s = s.substring(0, s.length() - 3);
+    }
+    return isIdentifier(s) ? Optional.of(new ParsedParameterComment(s, varargs)) : Optional.empty();
+  }
 
   private static final String PARAMETER_COMMENT_MARKER = "=";
 
-  /** Encodes the kind of match we found between a comment and the name of the parameter. */
+  /// Encodes the kind of match we found between a comment and the name of the parameter.
   enum MatchType {
-    /** The NamedParameterComment exactly matches the parameter name. */
+    /// The NamedParameterComment exactly matches the parameter name.
     EXACT_MATCH,
 
-    /** The NamedParameterComment doesn't match the parameter name. */
+    /// The NamedParameterComment doesn't match the parameter name.
     BAD_MATCH,
 
-    /**
-     * There is no NamedParameterComment but a word in one of the other comments equals the
-     * parameter name.
-     */
+    /// There is no NamedParameterComment but a word in one of the other comments equals the
+    /// parameter name.
     APPROXIMATE_MATCH,
 
-    /** There is no NamedParameterComment and no approximate matches */
+    /// There is no NamedParameterComment and no approximate matches
     NOT_ANNOTATED,
   }
 
@@ -90,10 +103,8 @@ public final class NamedParameterComment {
     };
   }
 
-  /**
-   * Determine the kind of match we have between the comments on this argument and the formal
-   * parameter name.
-   */
+  /// Determine the kind of match we have between the comments on this argument and the formal
+  /// parameter name.
   static MatchedComment match(Commented actual, String formal) {
     Optional<ErrorProneComment> lastBlockComment =
         Streams.findLast(
@@ -101,12 +112,12 @@ public final class NamedParameterComment {
                 .filter(c -> c.getStyle() == ErrorProneCommentStyle.BLOCK));
 
     if (lastBlockComment.isPresent()) {
-      Matcher m =
-          PARAMETER_COMMENT_PATTERN.matcher(Comments.getTextFromComment(lastBlockComment.get()));
-      if (m.matches()) {
+      Optional<ParsedParameterComment> parsed =
+          parseParameterComment(Comments.getTextFromComment(lastBlockComment.get()));
+      if (parsed.isPresent()) {
         return MatchedComment.create(
             lastBlockComment,
-            m.group(1).equals(formal) ? MatchType.EXACT_MATCH : MatchType.BAD_MATCH);
+            parsed.get().name().equals(formal) ? MatchType.EXACT_MATCH : MatchType.BAD_MATCH);
       }
     }
 
@@ -131,10 +142,7 @@ public final class NamedParameterComment {
     return MatchedComment.notAnnotated();
   }
 
-  /**
-   * Generate comment text which {@code exactMatch} would consider to match the formal parameter
-   * name.
-   */
+  /// Generate comment text which `exactMatch` would consider to match the formal parameter name.
   static String toCommentText(String formal) {
     return String.format("/* %s%s */", formal, PARAMETER_COMMENT_MARKER);
   }
@@ -145,10 +153,8 @@ public final class NamedParameterComment {
   // * synthetic constructor parameters, e.g. in anonymous classes (see b/65065109)
   private static final Pattern SYNTHETIC_PARAMETER_NAME = Pattern.compile("(arg|this\\$|x)[0-9]+");
 
-  /**
-   * Returns true if the method has synthetic parameter names, indicating the real names are not
-   * available.
-   */
+  /// Returns true if the method has synthetic parameter names, indicating the real names are not
+  /// available.
   public static boolean containsSyntheticParameterName(MethodSymbol sym) {
     return sym.getParameters().stream()
         .anyMatch(p -> SYNTHETIC_PARAMETER_NAME.matcher(p.getSimpleName()).matches());

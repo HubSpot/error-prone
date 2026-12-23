@@ -28,7 +28,6 @@ import static com.google.errorprone.util.ASTHelpers.streamSuperMethods;
 import static com.sun.source.tree.Tree.Kind.NULL_LITERAL;
 
 import com.google.common.collect.ImmutableSet;
-import com.google.common.util.concurrent.Futures;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker;
 import com.google.errorprone.bugpatterns.BugChecker.LambdaExpressionTreeMatcher;
@@ -44,10 +43,8 @@ import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import com.sun.tools.javac.code.Type;
 import java.util.stream.Stream;
 
-/**
- * Superclass for checks that implementations of null-hostile abstract methods do not return
- * definitely null values.
- */
+/// Superclass for checks that implementations of null-hostile abstract methods do not return
+/// definitely null values.
 abstract class AbstractAsyncTypeReturnsNull extends BugChecker
     implements ReturnTreeMatcher, LambdaExpressionTreeMatcher {
   private final Class<?> asyncClass;
@@ -92,19 +89,17 @@ abstract class AbstractAsyncTypeReturnsNull extends BugChecker
     Type asyncType = state.getTypeFromString(asyncClass.getName());
     boolean matches =
         stream(state.getPath())
-            .map(
-                t ->
-                    switch (t) {
-                      case MethodTree methodTree ->
-                          findSuperMethods(getSymbol(methodTree), state.getTypes()).stream()
-                              .anyMatch(
-                                  superMethod ->
-                                      superMethod.owner != null
-                                          && isSameType(superMethod.owner.type, asyncType, state));
-                      case LambdaExpressionTree lambdaTree ->
-                          lambdaOverridesAsyncMethod(lambdaTree, state);
-                      default -> null;
-                    })
+            .map(t ->
+                switch (t) {
+                  case MethodTree methodTree ->
+                      findSuperMethods(getSymbol(methodTree), state.getTypes()).stream()
+                          .anyMatch(superMethod ->
+                              superMethod.owner != null
+                                  && isSameType(superMethod.owner.type, asyncType, state));
+                  case LambdaExpressionTree lambdaTree ->
+                      lambdaOverridesAsyncMethod(lambdaTree, state);
+                  default -> null;
+                })
             .filter(match -> match != null)
             .findFirst()
             .orElse(false);
@@ -124,17 +119,15 @@ abstract class AbstractAsyncTypeReturnsNull extends BugChecker
         && concat(
                 Stream.of(ms),
                 streamSuperMethods((MethodSymbol) descriptorSymbol, state.getTypes()))
-            .anyMatch(
-                superMethod ->
-                    superMethod.owner != null
-                        && isSameType(superMethod.owner.type, asyncType, state));
+            .anyMatch(superMethod ->
+                superMethod.owner != null && isSameType(superMethod.owner.type, asyncType, state));
   }
 
   protected SuggestedFix provideFix(ExpressionTree tree) {
     return tree.getKind() == NULL_LITERAL
         ? SuggestedFix.builder()
             .replace(tree, "immediateFuture(null)")
-            .addStaticImport(Futures.class.getName() + ".immediateFuture")
+            .addStaticImport("com.google.common.util.concurrent.Futures.immediateFuture")
             .build()
         /*
          * TODO: cpovirk - Provide a variant of hasDefinitelyNullBranch that returns a Set<Tree> of

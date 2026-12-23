@@ -29,7 +29,6 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.BugPattern;
 import com.google.errorprone.BugPattern.SeverityLevel;
-import com.google.errorprone.ClassName;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker.AnnotationTreeMatcher;
 import com.google.errorprone.bugpatterns.BugChecker.MemberReferenceTreeMatcher;
@@ -60,7 +59,7 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.type.TypeMirror;
 import org.jspecify.annotations.Nullable;
 
-/** Check for non-allowlisted callers to RestrictedApiChecker. */
+/// Check for non-allowlisted callers to RestrictedApiChecker.
 @BugPattern(
     name = "RestrictedApi",
     summary = "Check for non-allowlisted callers to RestrictedApiChecker.",
@@ -71,15 +70,13 @@ public class RestrictedApiChecker extends BugChecker
         AnnotationTreeMatcher,
         MemberReferenceTreeMatcher {
 
-  /**
-   * Validates a {@code @RestrictedApi} annotation and that the declared restriction makes sense.
-   *
-   * <p>The other match functions in this class check the <em>usages</em> of a restricted API.
-   */
+  /// Validates a `@RestrictedApi` annotation and that the declared restriction makes sense.
+  ///
+  /// The other match functions in this class check the *usages* of a restricted API.
   @Override
   public Description matchAnnotation(AnnotationTree tree, VisitorState state) {
     // TODO(bangert): Validate all the fields
-    if (!getSymbol(tree).getQualifiedName().contentEquals(RESTRICTED_API_ANNOTATION)) {
+    if (!getSymbol(tree).equals(RESTRICTED_API_ANNOTATION.symbol(state))) {
       return NO_MATCH;
     }
     // TODO(bangert): make a more elegant API to get the annotation within an annotation tree.
@@ -124,14 +121,12 @@ public class RestrictedApiChecker extends BugChecker
     return checkMethodUse(getSymbol(tree), tree, state);
   }
 
-  /**
-   * Returns the constructor type for the supplied constructor symbol of an anonymous class object
-   * that can be matched with a corresponding constructor in its direct superclass. If the anonymous
-   * object creation expression is qualified, i.e., is of the form {@code enclosingExpression.new
-   * identifier (arguments)} the constructor type includes an implicit first parameter with type
-   * matching enclosingExpression. In such a case a matching constructor type is created by dropping
-   * this implicit parameter.
-   */
+  /// Returns the constructor type for the supplied constructor symbol of an anonymous class object
+  /// that can be matched with a corresponding constructor in its direct superclass. If the
+  /// anonymous object creation expression is qualified, i.e., is of the form
+  /// `enclosingExpression.new identifier (arguments)` the constructor type includes an implicit
+  /// first parameter with type matching enclosingExpression. In such a case a matching constructor
+  /// type is created by dropping this implicit parameter.
   private static Type dropImplicitEnclosingInstanceParameter(
       NewClassTree tree, VisitorState state, MethodSymbol anonymousClassConstructor) {
     Type type = anonymousClassConstructor.asType();
@@ -163,12 +158,11 @@ public class RestrictedApiChecker extends BugChecker
         getOnlyElement(
             superclass
                 .members()
-                .getSymbols(
-                    member ->
-                        member.isConstructor()
-                            && types.hasSameArgs(
-                                member.asMemberOf(anonymousClassType, types).asType(),
-                                matchingConstructorType)));
+                .getSymbols(member ->
+                    member.isConstructor()
+                        && types.hasSameArgs(
+                            member.asMemberOf(anonymousClassType, types).asType(),
+                            matchingConstructorType)));
   }
 
   @Override
@@ -189,12 +183,11 @@ public class RestrictedApiChecker extends BugChecker
 
     // Try each super method for @RestrictedApi
     return streamSuperMethods(method, state.getTypes())
-        .filter((t) -> hasAnnotation(t, RESTRICTED_API_ANNOTATION, state))
+        .filter(t -> hasAnnotation(t, RESTRICTED_API_ANNOTATION, state))
         .findFirst()
-        .map(
-            superWithRestrictedApi ->
-                checkRestriction(
-                    getRestrictedApiAnnotation(superWithRestrictedApi, state), where, state))
+        .map(superWithRestrictedApi ->
+            checkRestriction(
+                getRestrictedApiAnnotation(superWithRestrictedApi, state), where, state))
         .orElse(NO_MATCH);
   }
 
@@ -203,7 +196,7 @@ public class RestrictedApiChecker extends BugChecker
     if (sym == null) {
       return null;
     }
-    return sym.attribute(RESTRICTED_API_TYPE.symbol(state));
+    return sym.attribute(RESTRICTED_API_ANNOTATION.symbol(state));
   }
 
   private Description checkRestriction(
@@ -258,6 +251,4 @@ public class RestrictedApiChecker extends BugChecker
     }
     return Matchers.hasAnyAnnotation(allowlistWithWarningAnnotations);
   }
-
-  private static final ClassName RESTRICTED_API_TYPE = ClassName.of(RESTRICTED_API_ANNOTATION);
 }

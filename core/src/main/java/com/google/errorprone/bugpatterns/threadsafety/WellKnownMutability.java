@@ -18,11 +18,15 @@ package com.google.errorprone.bugpatterns.threadsafety;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.errorprone.matchers.ProtobufMatchers.ENUM_LITE;
+import static com.google.errorprone.matchers.ProtobufMatchers.MESSAGE_LITE;
+import static com.google.errorprone.matchers.ProtobufMatchers.MUTABLE_MESSAGE_LITE;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.primitives.Primitives;
+import com.google.errorprone.ClassName;
 import com.google.errorprone.ErrorProneFlags;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.annotations.Immutable;
@@ -34,14 +38,14 @@ import java.util.List;
 import java.util.stream.Stream;
 import javax.inject.Inject;
 
-/** A collection of types with known mutability. */
+/// A collection of types with known mutability.
 @Immutable
 public final class WellKnownMutability implements ThreadSafetyKnownTypes {
 
-  /** Types that are known to be immutable. */
+  /// Types that are known to be immutable.
   private final ImmutableMap<String, AnnotationInfo> knownImmutableClasses;
 
-  /** Types that are known to be mutable. */
+  /// Types that are known to be mutable.
   private final ImmutableSet<String> knownMutableClasses;
 
   @Inject
@@ -65,10 +69,8 @@ public final class WellKnownMutability implements ThreadSafetyKnownTypes {
     return knownImmutableClasses;
   }
 
-  /**
-   * @deprecated {@link #getKnownImmutableClasses()} is clearer if you're dealing with this specific
-   *     class.
-   */
+  /// @deprecated [#getKnownImmutableClasses()] is clearer if you're dealing with this specific
+  ///   class.
   @Override
   @Deprecated
   public ImmutableMap<String, AnnotationInfo> getKnownSafeClasses() {
@@ -79,10 +81,7 @@ public final class WellKnownMutability implements ThreadSafetyKnownTypes {
     return knownMutableClasses;
   }
 
-  /**
-   * @deprecated {@link #getKnownMutableClasses()} is clearer if you're dealing with this specific
-   *     class.
-   */
+  /// @deprecated [#getKnownMutableClasses()] is clearer if you're dealing with this specific class.
   @Override
   @Deprecated
   public ImmutableSet<String> getKnownUnsafeClasses() {
@@ -115,6 +114,7 @@ public final class WellKnownMutability implements ThreadSafetyKnownTypes {
         .add("com.google.protobuf.GeneratedMessage")
         .add("com.google.protobuf.Parser")
         .add("com.google.re2j.Pattern")
+        .add("com.google.gson.reflect.TypeToken")
         .add("com.google.inject.TypeLiteral")
         .add("com.google.inject.Key")
         .add(com.google.common.base.CharMatcher.class)
@@ -148,6 +148,7 @@ public final class WellKnownMutability implements ThreadSafetyKnownTypes {
         .add(com.google.common.net.MediaType.class)
         .add(com.google.common.primitives.UnsignedInteger.class)
         .add(com.google.common.primitives.UnsignedLong.class)
+        .add("com.google.common.reflect.TypeToken")
         .add("com.ibm.icu.number.LocalizedNumberFormatter")
         .add("com.ibm.icu.number.LocalizedNumberRangeFormatter")
         .add("com.ibm.icu.number.UnlocalizedNumberFormatter")
@@ -346,6 +347,7 @@ public final class WellKnownMutability implements ThreadSafetyKnownTypes {
         .addAll(knownMutables)
         .addAll(ImmutableCollections.MUTABLE_TO_IMMUTABLE_CLASS_NAME_MAP.keySet())
         .add("com.google.common.util.concurrent.AtomicDouble")
+        .add("com.google.common.util.concurrent.AtomicLongMap")
         .add("com.google.protobuf.util.FieldMaskUtil.MergeOptions")
         .add(java.util.BitSet.class.getName())
         .add(java.util.Calendar.class.getName())
@@ -369,26 +371,31 @@ public final class WellKnownMutability implements ThreadSafetyKnownTypes {
         .add(java.util.Vector.class.getName())
         .add(java.util.Set.class.getName())
         .add(java.util.concurrent.atomic.AtomicBoolean.class.getName())
-        .add(java.util.concurrent.atomic.AtomicReference.class.getName())
+        .add(java.util.concurrent.atomic.AtomicInteger.class.getName())
+        .add(java.util.concurrent.atomic.AtomicIntegerArray.class.getName())
         .add(java.util.concurrent.atomic.AtomicLong.class.getName())
+        .add(java.util.concurrent.atomic.AtomicLongArray.class.getName())
+        .add(java.util.concurrent.atomic.AtomicMarkableReference.class.getName())
+        .add(java.util.concurrent.atomic.AtomicReference.class.getName())
+        .add(java.util.concurrent.atomic.DoubleAccumulator.class.getName())
+        .add(java.util.concurrent.atomic.DoubleAdder.class.getName())
+        .add(java.util.concurrent.atomic.LongAccumulator.class.getName())
+        .add(java.util.concurrent.atomic.LongAdder.class.getName())
         .build();
   }
 
-  // ProtocolSupport matches Message (not MessageLite) for legacy reasons
-  private static final Supplier<Type> MESSAGE_TYPE =
-      Suppliers.typeFromString("com.google.protobuf.MessageLite");
+  private static final ClassName PROTOCOL_MESSAGE_TYPE =
+      ClassName.of("com.google.io.protocol.ProtocolMessage");
 
-  private static final Supplier<Type> MUTABLE_MESSAGE_TYPE =
-      Suppliers.typeFromString("com.google.protobuf.MutableMessageLite");
-
-  private static final Supplier<Type> PROTOCOL_MESSAGE_TYPE =
-      Suppliers.typeFromString("com.google.io.protocol.ProtocolMessage");
-
-  private static final Supplier<Type> PROTOCOL_MESSAGE_ENUM =
-      Suppliers.typeFromString("com.google.protobuf.Internal.EnumLite");
+  private static boolean isAssignableTo(Type type, ClassName className, VisitorState state) {
+    return isAssignableTo(type, className.type(state), state);
+  }
 
   private static boolean isAssignableTo(Type type, Supplier<Type> supplier, VisitorState state) {
-    Type to = supplier.get(state);
+    return isAssignableTo(type, supplier.get(state), state);
+  }
+
+  private static boolean isAssignableTo(Type type, Type to, VisitorState state) {
     if (to == null) {
       // the type couldn't be loaded
       return false;
@@ -397,31 +404,27 @@ public final class WellKnownMutability implements ThreadSafetyKnownTypes {
     return state.getTypes().isAssignable(type, to);
   }
 
-  /**
-   * Compile-time equivalent of {@code com.google.io.protocol.ProtocolSupport#isProto2MessageClass}.
-   */
+  /// Compile-time equivalent of `com.google.io.protocol.ProtocolSupport#isProto2MessageClass`.
   public static boolean isProto2MessageClass(VisitorState state, Type type) {
     checkNotNull(type);
-    return isAssignableTo(type, MESSAGE_TYPE, state)
+    return isAssignableTo(type, MESSAGE_LITE, state)
         && !isAssignableTo(type, PROTOCOL_MESSAGE_TYPE, state);
   }
 
-  /**
-   * Compile-time equivalent of {@code
-   * com.google.io.protocol.ProtocolSupport#isProto2MutableMessageClass}.
-   */
+  /// Compile-time equivalent of
+  /// `com.google.io.protocol.ProtocolSupport#isProto2MutableMessageClass`.
   public static boolean isProto2MutableMessageClass(VisitorState state, Type type) {
     checkNotNull(type);
-    return isAssignableTo(type, MUTABLE_MESSAGE_TYPE, state)
+    return isAssignableTo(type, MUTABLE_MESSAGE_LITE, state)
         && !isAssignableTo(type, PROTOCOL_MESSAGE_TYPE, state);
   }
 
   public static boolean isProtoEnum(VisitorState state, Type type) {
     checkNotNull(type);
-    return isAssignableTo(type, PROTOCOL_MESSAGE_ENUM, state);
+    return isAssignableTo(type, ENUM_LITE, state);
   }
 
-  /** Returns true if the type is an annotation. */
+  /// Returns true if the type is an annotation.
   public static boolean isAnnotation(VisitorState state, Type type) {
     return isAssignableTo(type, Suppliers.ANNOTATION_TYPE, state);
   }

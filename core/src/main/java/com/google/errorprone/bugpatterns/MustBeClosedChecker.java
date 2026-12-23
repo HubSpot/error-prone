@@ -26,13 +26,13 @@ import static com.google.errorprone.matchers.Matchers.methodIsConstructor;
 import static com.google.errorprone.matchers.Matchers.methodReturns;
 import static com.google.errorprone.matchers.Matchers.not;
 import static com.google.errorprone.matchers.method.MethodMatchers.staticMethod;
-import static com.google.errorprone.suppliers.Suppliers.typeFromString;
 import static com.google.errorprone.util.ASTHelpers.getSymbol;
 import static com.google.errorprone.util.ASTHelpers.hasAnnotation;
 import static com.google.errorprone.util.ASTHelpers.isGeneratedConstructor;
 import static com.google.errorprone.util.AnnotationNames.MUST_BE_CLOSED_ANNOTATION;
 
 import com.google.errorprone.BugPattern;
+import com.google.errorprone.ErrorProneFlags;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker.ClassTreeMatcher;
 import com.google.errorprone.bugpatterns.BugChecker.MethodTreeMatcher;
@@ -40,19 +40,19 @@ import com.google.errorprone.fixes.SuggestedFix;
 import com.google.errorprone.fixes.SuggestedFixes;
 import com.google.errorprone.matchers.Description;
 import com.google.errorprone.matchers.Matcher;
-import com.google.errorprone.suppliers.Supplier;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.tools.javac.code.Symbol.MethodSymbol;
-import com.sun.tools.javac.code.Type;
+import javax.inject.Inject;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(
     altNames = "MustBeClosed",
     summary =
@@ -63,13 +63,13 @@ import com.sun.tools.javac.code.Type;
     severity = ERROR)
 public class MustBeClosedChecker extends AbstractMustBeClosedChecker
     implements MethodTreeMatcher, ClassTreeMatcher {
-  private static final Matcher<Tree> IS_AUTOCLOSEABLE = isSubtypeOf(AutoCloseable.class);
+  private static final Matcher<Tree> IS_AUTOCLOSEABLE = isSubtypeOf("java.lang.AutoCloseable");
 
   private static final Matcher<MethodTree> METHOD_RETURNS_AUTO_CLOSEABLE_MATCHER =
       allOf(not(methodIsConstructor()), methodReturns(IS_AUTOCLOSEABLE));
 
   private static final Matcher<MethodTree> AUTO_CLOSEABLE_CONSTRUCTOR_MATCHER =
-      allOf(methodIsConstructor(), enclosingClass(isSubtypeOf(AutoCloseable.class)));
+      allOf(methodIsConstructor(), enclosingClass(isSubtypeOf("java.lang.AutoCloseable")));
 
   private static final Matcher<ExpressionTree> HARDCODED_MUST_BE_CLOSED_METHODS =
       staticMethod().onClass("java.lang.foreign.Arena").namedAnyOf("ofConfined", "ofShared");
@@ -77,16 +77,25 @@ public class MustBeClosedChecker extends AbstractMustBeClosedChecker
   private static final Matcher<ExpressionTree> MUST_BE_CLOSED_ANNOTATION_OR_METHOD =
       anyOf(HAS_MUST_BE_CLOSED_ANNOTATION, HARDCODED_MUST_BE_CLOSED_METHODS);
 
-  /**
-   * Check that the {@code MustBeClosed} annotation is only used for constructors of AutoCloseables
-   * and methods that return an AutoCloseable.
-   */
+  private final boolean matchMethodReferences;
+
+  @Inject
+  MustBeClosedChecker(ErrorProneFlags flags) {
+    this.matchMethodReferences =
+        flags.getBoolean("MustBeClosedChecker:MatchMethodReferences").orElse(true);
+  }
+
+  /// Check that the `MustBeClosed` annotation is only used for constructors of AutoCloseables and
+  /// methods that return an AutoCloseable.
   @Override
   public Description matchMethod(MethodTree tree, VisitorState state) {
     // Scan the whole method at once, to avoid name clashes for resource variables.
     state.reportMatch(
         scanEntireMethodFor(
             (t, s) -> {
+              if (t instanceof MemberReferenceTree && !matchMethodReferences) {
+                return false;
+              }
               if (!MUST_BE_CLOSED_ANNOTATION_OR_METHOD.matches(t, s)) {
                 return false;
               }
@@ -149,7 +158,7 @@ public class MustBeClosedChecker extends AbstractMustBeClosedChecker
       } else {
         SuggestedFix.Builder builder = SuggestedFix.builder();
         String suggestedFixName =
-            SuggestedFixes.qualifyType(state, builder, MUST_BE_CLOSED_TYPE.get(state));
+            SuggestedFixes.qualifyType(state, builder, MUST_BE_CLOSED_ANNOTATION);
         SuggestedFix fix = builder.prefixWith(methodTree, "@" + suggestedFixName + " ").build();
 
         state.reportMatch(
@@ -181,7 +190,4 @@ public class MustBeClosedChecker extends AbstractMustBeClosedChecker
     }
     return false;
   }
-
-  private static final Supplier<Type> MUST_BE_CLOSED_TYPE =
-      typeFromString(MUST_BE_CLOSED_ANNOTATION);
 }

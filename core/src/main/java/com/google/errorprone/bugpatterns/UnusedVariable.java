@@ -20,14 +20,15 @@ import static com.google.common.base.MoreObjects.firstNonNull;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Strings.nullToEmpty;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static com.google.common.collect.Iterables.getLast;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static com.google.errorprone.BugPattern.SeverityLevel.WARNING;
+import static com.google.errorprone.matchers.JUnitMatchers.JUNIT4_TEST_ANNOTATION;
 import static com.google.errorprone.matchers.Matchers.SERIALIZATION_METHODS;
 import static com.google.errorprone.matchers.Matchers.anyOf;
 import static com.google.errorprone.matchers.method.MethodMatchers.instanceMethod;
 import static com.google.errorprone.matchers.method.MethodMatchers.staticMethod;
-import static com.google.errorprone.suppliers.Suppliers.typeFromString;
 import static com.google.errorprone.util.ASTHelpers.canBeRemoved;
 import static com.google.errorprone.util.ASTHelpers.constValue;
 import static com.google.errorprone.util.ASTHelpers.findSuperMethods;
@@ -63,6 +64,7 @@ import com.google.common.collect.RangeSet;
 import com.google.common.collect.Streams;
 import com.google.common.collect.TreeRangeSet;
 import com.google.errorprone.BugPattern;
+import com.google.errorprone.ClassName;
 import com.google.errorprone.ErrorProneFlags;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker.CompilationUnitTreeMatcher;
@@ -71,8 +73,6 @@ import com.google.errorprone.fixes.SuggestedFixes;
 import com.google.errorprone.matchers.Description;
 import com.google.errorprone.matchers.InjectMatchers;
 import com.google.errorprone.matchers.Matcher;
-import com.google.errorprone.suppliers.Supplier;
-import com.google.errorprone.suppliers.Suppliers;
 import com.google.errorprone.util.ASTHelpers;
 import com.google.errorprone.util.SourceVersion;
 import com.sun.source.tree.ArrayAccessTree;
@@ -118,9 +118,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 import javax.inject.Inject;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
@@ -129,7 +131,7 @@ import javax.lang.model.type.NullType;
 import javax.tools.JavaFileObject;
 import org.jspecify.annotations.Nullable;
 
-/** Bugpattern to detect unused declarations. */
+/// Bugpattern to detect unused declarations.
 @BugPattern(
     altNames = {"unused", "UnusedParameters"},
     summary = "Unused.",
@@ -141,27 +143,29 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
   private final ImmutableSet<String> exemptNames;
 
   // TODO(ghm): Find a sensible place to dedupe this with UnnecessarilyVisible.
-  private static final ImmutableSet<String> ANNOTATIONS_INDICATING_PARAMETERS_SHOULD_BE_CHECKED =
-      ImmutableSet.<String>builder()
-          .addAll(InjectMatchers.INJECT_ANNOTATIONS)
-          .addAll(InjectMatchers.PROVIDES_ANNOTATIONS)
-          .addAll(InjectMatchers.MULTIBINDINGS_ANNOTATIONS)
-          .add(
-              AFTER_TEMPLATE_ANNOTATION,
-              BEFORE_TEMPLATE_ANNOTATION,
-              // Parameters on test methods imply the test is parameterised, and those parameters
-              // should be used or removed.
-              "org.junit.Test")
-          .build();
+  private static final ImmutableSet<ClassName> ANNOTATIONS_INDICATING_PARAMETERS_SHOULD_BE_CHECKED =
+      Streams.concat(
+              Streams.concat(
+                      InjectMatchers.INJECT_ANNOTATIONS.stream(),
+                      InjectMatchers.PROVIDES_ANNOTATIONS.stream(),
+                      InjectMatchers.MULTIBINDINGS_ANNOTATIONS.stream())
+                  .map(ClassName::of),
+              Stream.of(
+                  AFTER_TEMPLATE_ANNOTATION,
+                  BEFORE_TEMPLATE_ANNOTATION,
+                  // Parameters on test methods imply the test is parameterised, and those
+                  // parameters should be used or removed.
+                  JUNIT4_TEST_ANNOTATION))
+          .collect(toImmutableSet());
 
   private final ImmutableSet<String> methodAnnotationsExemptingParameters;
 
-  /** The set of types exempting a type that is extending or implementing them. */
-  private static final ImmutableSet<String> EXEMPTING_SUPER_TYPES = ImmutableSet.of();
+  /// The set of types exempting a type that is extending or implementing them.
+  private static final ImmutableSet<ClassName> EXEMPTING_SUPER_TYPES = ImmutableSet.of();
 
-  /** The set of types exempting a field of type extending them. */
-  private static final ImmutableSet<String> EXEMPTING_FIELD_SUPER_TYPES =
-      ImmutableSet.of("org.junit.rules.TestRule", "org.slf4j.Logger");
+  /// The set of types exempting a field of type extending them.
+  private static final ImmutableSet<ClassName> EXEMPTING_FIELD_SUPER_TYPES =
+      ImmutableSet.of(ClassName.of("org.junit.rules.TestRule"), ClassName.of("org.slf4j.Logger"));
 
   private static final ImmutableSet<String> SPECIAL_FIELDS =
       ImmutableSet.of(
@@ -169,8 +173,8 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
           // TAG fields are used by convention in Android apps.
           "TAG");
 
-  private static final ImmutableSet<String> FUNCTIONAL_INTERFACE_TYPES_TO_CHECK =
-      ImmutableSet.of("java.util.Comparator");
+  private static final ImmutableSet<ClassName> FUNCTIONAL_INTERFACE_TYPES_TO_CHECK =
+      ImmutableSet.of(ClassName.of("java.util.Comparator"));
 
   private final boolean reportInjectedFields;
 
@@ -365,14 +369,11 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
         specs.stream()
             .map(UnusedSpec::terminatingAssignment)
             .flatMap(Streams::stream)
-            .filter(
-                a ->
-                    allUsageSites.stream()
-                        .noneMatch(
-                            tp ->
-                                tp.getLeaf()
-                                        instanceof ExpressionStatementTree expressionStatementTree
-                                    && expressionStatementTree.getExpression().equals(a)))
+            .filter(a ->
+                allUsageSites.stream()
+                    .noneMatch(tp ->
+                        tp.getLeaf() instanceof ExpressionStatementTree expressionStatementTree
+                            && expressionStatementTree.getExpression().equals(a)))
             .findFirst();
     if (removedVariableTree.isPresent() && reassignment.isPresent()) {
       return SuggestedFix.prefixWith( // not needed if top-level statement
@@ -597,8 +598,11 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
     int index = methodSymbol.params.indexOf(varSymbol);
     RangeSet<Integer> deletions = TreeRangeSet.create();
     for (TreePath path : usagePaths) {
-      deletions.add(
-          Range.closed(getStartPosition(path.getLeaf()), state.getEndPosition(path.getLeaf())));
+      Tree leaf = path.getLeaf();
+      if (!hasExplicitSource(leaf, state)) {
+        continue;
+      }
+      deletions.add(Range.closed(getStartPosition(leaf), state.getEndPosition(leaf)));
     }
     new TreePathScanner<Void, Void>() {
       @Override
@@ -643,7 +647,7 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
         if (index == methodSymbol.params().size() - 1 && methodSymbol.isVarArgs()) {
           endPos = state.getEndPosition(getLast(trees));
         }
-        if (startPos == Position.NOPOS || endPos == Position.NOPOS) {
+        if (startPos == Position.NOPOS || endPos == Position.NOPOS || startPos >= endPos) {
           // TODO(b/118437729): handle bogus source positions in enum declarations
           return;
         }
@@ -692,6 +696,9 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
     }
 
     private void handleVariable(VariableTree variableTree) {
+      if (!hasExplicitSource(variableTree, state)) {
+        return;
+      }
       if (exemptedByName(variableTree.getName())) {
         return;
       }
@@ -702,7 +709,7 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
       var parent = getCurrentPath().getParentPath().getLeaf();
       if (parent instanceof LambdaExpressionTree) {
         if (FUNCTIONAL_INTERFACE_TYPES_TO_CHECK.stream()
-            .anyMatch(t -> isSubtype(getType(parent), state.getTypeFromString(t), state))) {
+            .anyMatch(t -> isSubtype(getType(parent), t, state))) {
           unusedElements.put(symbol, getCurrentPath());
           usageSites.put(symbol, getCurrentPath());
         }
@@ -710,7 +717,7 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
       }
       if (symbol.getKind() == ElementKind.FIELD
           && symbol.getSimpleName().contentEquals("CREATOR")
-          && isSubtype(symbol.type, PARCELABLE_CREATOR.get(state), state)) {
+          && isSubtype(symbol.type, PARCELABLE_CREATOR, state)) {
         return;
       }
       if (symbol.getKind() == ElementKind.FIELD
@@ -781,8 +788,7 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
     }
 
     private boolean exemptedFieldBySuperType(Type type, VisitorState state) {
-      return EXEMPTING_FIELD_SUPER_TYPES.stream()
-          .anyMatch(t -> isSubtype(type, state.getTypeFromString(t), state));
+      return EXEMPTING_FIELD_SUPER_TYPES.stream().anyMatch(t -> isSubtype(type, t, state));
     }
 
     private boolean isFieldEligibleForChecking(VariableTree variableTree, VarSymbol symbol) {
@@ -803,7 +809,7 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
       return (symbol.flags() & RECORD_FLAG) == RECORD_FLAG;
     }
 
-    /** Returns whether {@code sym} can be removed without updating call sites in other files. */
+    /// Returns whether `sym` can be removed without updating call sites in other files.
     private boolean isParameterSubjectToAnalysis(Symbol sym) {
       checkArgument(sym.getKind() == ElementKind.PARAMETER);
       Symbol enclosingMethod = sym.owner;
@@ -827,11 +833,11 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
       if (enclosingMethod.owner instanceof ClassSymbol
           && !isAbstract(methodSymbol)
           && FUNCTIONAL_INTERFACE_TYPES_TO_CHECK.stream()
-              .map(state::getTypeFromString)
-              .anyMatch(
-                  t ->
-                      isSubtype(enclosingMethod.owner.type, t, state)
-                          && isFunctionalInterfaceMethod(t, enclosingMethod, state))) {
+              .map(t -> t.type(state))
+              .filter(Objects::nonNull)
+              .anyMatch(t ->
+                  isSubtype(enclosingMethod.owner.type, t, state)
+                      && isFunctionalInterfaceMethod(t, enclosingMethod, state))) {
         return true;
       }
 
@@ -861,8 +867,7 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
       if (isSuppressed(tree, state)) {
         return null;
       }
-      if (EXEMPTING_SUPER_TYPES.stream()
-          .anyMatch(t -> isSubtype(getType(tree), Suppliers.typeFromString(t).get(state), state))) {
+      if (EXEMPTING_SUPER_TYPES.stream().anyMatch(t -> isSubtype(getType(tree), t, state))) {
         return null;
       }
       return super.visitClass(tree, null);
@@ -905,11 +910,9 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
 
     private final VisitorState state;
 
-    /**
-     * Methods which look up a field by name (via a class literal and a string constant) and return
-     * a handle through which it is subsequently read and written. A field whose only accesses go
-     * through such a handle has no direct references in source, but is nonetheless used.
-     */
+    /// Methods which look up a field by name (via a class literal and a string constant) and return
+    /// a handle through which it is subsequently read and written. A field whose only accesses go
+    /// through such a handle has no direct references in source, but is nonetheless used.
     private static final Matcher<ExpressionTree> REFLECTIVE_FIELD_LOOKUP =
         anyOf(
             instanceMethod()
@@ -1013,10 +1016,8 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
       return null;
     }
 
-    /**
-     * Deals with assignment trees; works out if the assignment definitely overwrites the variable
-     * in all ways that could be observed as we scan forwards.
-     */
+    /// Deals with assignment trees; works out if the assignment definitely overwrites the variable
+    /// in all ways that could be observed as we scan forwards.
     private void handleReassignment(AssignmentTree tree) {
       Tree parent = getCurrentPath().getParentPath().getLeaf();
       if (!(parent instanceof StatementTree)) {
@@ -1159,10 +1160,7 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
       return scan(tree.getErrorTrees(), null);
     }
 
-    /**
-     * Looks at method invocations and removes the invoked private methods from {@code
-     * #unusedElements}.
-     */
+    /// Looks at method invocations and removes the invoked private methods from `#unusedElements`.
     @Override
     public Void visitMethodInvocation(MethodInvocationTree tree, Void unused) {
       inMethodCall++;
@@ -1174,11 +1172,9 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
       return null;
     }
 
-    /**
-     * Given an invocation like {@code lookup.findVarHandle(Foo.class, "bar", int.class)} or {@code
-     * AtomicIntegerFieldUpdater.newUpdater(Foo.class, "bar")}, finds the field {@code Foo.bar} and
-     * treats it as used, since all subsequent reads and writes happen through the returned handle.
-     */
+    /// Given an invocation like `lookup.findVarHandle(Foo.class, "bar", int.class)` or
+    /// `AtomicIntegerFieldUpdater.newUpdater(Foo.class, "bar")`, finds the field `Foo.bar` and
+    /// treats it as used, since all subsequent reads and writes happen through the returned handle.
     private void markReflectivelyLookedUpFieldAsUsed(MethodInvocationTree tree) {
       List<? extends ExpressionTree> arguments = tree.getArguments();
       if (arguments.isEmpty()
@@ -1200,23 +1196,19 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
       String finalFieldName = fieldName;
       unusedElements
           .keySet()
-          .removeIf(
-              symbol ->
-                  symbol.getKind() == ElementKind.FIELD
-                      && symbol.owner.equals(owner)
-                      && symbol.getSimpleName().contentEquals(finalFieldName));
+          .removeIf(symbol ->
+              symbol.getKind() == ElementKind.FIELD
+                  && symbol.owner.equals(owner)
+                  && symbol.getSimpleName().contentEquals(finalFieldName));
     }
   }
 
-  /**
-   * @param symbol {@link Symbol} of the unused element.
-   * @param assignmentPath {@link VariableTree} or {@link AssignmentTree} for the original
-   *     assignment site.
-   * @param usageSites All the usage sites of this variable that we claim are unused (including the
-   *     initial declaration/assignment).
-   * @param terminatingAssignment If this usage chain was terminated by an unconditional
-   *     reassignment, the corresponding {@link AssignmentTree}.
-   */
+  /// @param symbol [Symbol] of the unused element.
+  /// @param assignmentPath [VariableTree] or [AssignmentTree] for the original assignment site.
+  /// @param usageSites All the usage sites of this variable that we claim are unused (including the
+  ///   initial declaration/assignment).
+  /// @param terminatingAssignment If this usage chain was terminated by an unconditional
+  ///   reassignment, the corresponding [AssignmentTree].
   private record UnusedSpec(
       Symbol symbol,
       TreePath assignmentPath,
@@ -1235,6 +1227,5 @@ public class UnusedVariable extends BugChecker implements CompilationUnitTreeMat
     }
   }
 
-  private static final Supplier<Type> PARCELABLE_CREATOR =
-      typeFromString("android.os.Parcelable.Creator");
+  private static final ClassName PARCELABLE_CREATOR = ClassName.of("android.os.Parcelable.Creator");
 }

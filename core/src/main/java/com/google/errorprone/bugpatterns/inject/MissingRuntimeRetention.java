@@ -33,7 +33,6 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Streams;
 import com.google.errorprone.BugPattern;
-import com.google.errorprone.ClassName;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.bugpatterns.BugChecker;
 import com.google.errorprone.bugpatterns.BugChecker.ClassTreeMatcher;
@@ -50,9 +49,7 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.stream.Stream;
 
-/**
- * @author sgoldfeder@google.com (Steven Goldfeder)
- */
+/// @author sgoldfeder@google.com (Steven Goldfeder)
 @BugPattern(
     name = "MissingRuntimeRetention",
     altNames = "InjectScopeOrQualifierAnnotationRetention",
@@ -60,27 +57,22 @@ import java.util.stream.Stream;
     severity = ERROR)
 public class MissingRuntimeRetention extends BugChecker implements ClassTreeMatcher {
 
-  private static final ClassName JAVA_LANG_ANNOTATION_RETENTION =
-      ClassName.of(RETENTION_ANNOTATION);
-
   private static final Supplier<ImmutableSet<Name>> INJECT_ANNOTATIONS =
-      VisitorState.memoize(
-          state ->
-              Streams.concat(
-                      SCOPE_ANNOTATIONS.stream(),
-                      QUALIFIER_ANNOTATIONS.stream(),
-                      Stream.of(GUICE_MAP_KEY_ANNOTATION, DAGGER_MAP_KEY_ANNOTATION))
-                  .map(state::binaryNameFromClassname)
-                  .collect(toImmutableSet()));
+      VisitorState.memoize(state ->
+          Streams.concat(
+                  SCOPE_ANNOTATIONS.stream(),
+                  QUALIFIER_ANNOTATIONS.stream(),
+                  Stream.of(GUICE_MAP_KEY_ANNOTATION, DAGGER_MAP_KEY_ANNOTATION))
+              .map(c -> c.binaryName(state))
+              .collect(toImmutableSet()));
 
   private static final Supplier<ImmutableSet<Name>> ANNOTATIONS =
-      VisitorState.memoize(
-          state ->
-              Streams.concat(
-                      Stream.of("com.google.apps.framework.annotations.ProcessorAnnotation")
-                          .map(state::binaryNameFromClassname),
-                      INJECT_ANNOTATIONS.get(state).stream())
-                  .collect(toImmutableSet()));
+      VisitorState.memoize(state ->
+          Streams.concat(
+                  Stream.of("com.google.apps.framework.annotations.ProcessorAnnotation")
+                      .map(state::binaryNameFromClassname),
+                  INJECT_ANNOTATIONS.get(state).stream())
+              .collect(toImmutableSet()));
 
   @Override
   public final Description matchClass(ClassTree classTree, VisitorState state) {
@@ -101,9 +93,7 @@ public class MissingRuntimeRetention extends BugChecker implements ClassTreeMatc
       return NO_MATCH;
     }
     return describe(
-        classTree,
-        state,
-        ASTHelpers.hasAnnotation(classTree, JAVA_LANG_ANNOTATION_RETENTION, state));
+        classTree, state, ASTHelpers.hasAnnotation(classTree, RETENTION_ANNOTATION, state));
   }
 
   private static boolean exemptInjectAnnotation(VisitorState state, ClassSymbol classSymbol) {
@@ -138,7 +128,7 @@ public class MissingRuntimeRetention extends BugChecker implements ClassTreeMatc
     }
     AnnotationTree retentionNode = null;
     for (AnnotationTree annotation : classTree.getModifiers().getAnnotations()) {
-      if (ASTHelpers.getSymbol(annotation).equals(JAVA_LANG_ANNOTATION_RETENTION.symbol(state))) {
+      if (ASTHelpers.getSymbol(annotation).equals(RETENTION_ANNOTATION.symbol(state))) {
         retentionNode = annotation;
       }
     }

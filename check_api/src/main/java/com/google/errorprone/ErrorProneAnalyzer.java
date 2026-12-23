@@ -26,7 +26,6 @@ import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.BugPattern.SeverityLevel;
-import com.google.errorprone.ErrorProneOptions.Severity;
 import com.google.errorprone.RefactoringCollection.RefactoringResult;
 import com.google.errorprone.descriptionlistener.DescriptionListeners;
 import com.google.errorprone.hubspot.HubSpotMetrics;
@@ -57,7 +56,7 @@ import java.util.Set;
 import javax.tools.JavaFileObject;
 import org.safere.Pattern;
 
-/** A {@link TaskListener} that runs Error Prone over attributed compilation units. */
+/// A [TaskListener] that runs Error Prone over attributed compilation units.
 @Trusted
 public final class ErrorProneAnalyzer implements TaskListener {
 
@@ -85,28 +84,22 @@ public final class ErrorProneAnalyzer implements TaskListener {
             .patchingOptions()
             .customRefactorer()
             .or(
-                Suppliers.memoize(
-                    () -> {
-                      ImmutableSet<String> namedCheckers =
-                          epOptions.patchingOptions().namedCheckers();
-                      ScannerSupplier toUse =
-                          ErrorPronePlugins.loadPlugins(scannerSupplier, epOptions, context)
-                              .applyOverrides(epOptions)
-                              .filter(
-                                  bci -> {
-                                    String name = bci.canonicalName();
-                                    return epOptions.getSeverityMap().get(name) != Severity.OFF
-                                        && (namedCheckers.isEmpty()
-                                            || namedCheckers.contains(name));
-                                  });
-                      return ErrorProneScannerTransformer.create(toUse.get());
-                    }));
+                Suppliers.memoize(() -> {
+                  ImmutableSet<String> namedCheckers = epOptions.patchingOptions().namedCheckers();
+                  ScannerSupplier toUse =
+                      ErrorPronePlugins.loadPlugins(scannerSupplier, epOptions, context)
+                          .applyOverrides(epOptions);
+                  if (!namedCheckers.isEmpty()) {
+                    toUse = toUse.filter(bci -> namedCheckers.contains(bci.canonicalName()));
+                  }
+                  return ErrorProneScannerTransformer.create(toUse.get());
+                }));
 
     return createWithCustomDescriptionListener(
         codeTransformer, epOptions, context, refactoringCollection[0]);
   }
 
-  /** A {@link TaskListener} that performs refactorings. */
+  /// A [TaskListener] that performs refactorings.
   public static class RefactoringTask implements TaskListener {
 
     private final Context context;
@@ -154,23 +147,22 @@ public final class ErrorProneAnalyzer implements TaskListener {
 
   private static Supplier<CodeTransformer> scansPlugins(
       ScannerSupplier scannerSupplier, ErrorProneOptions errorProneOptions, Context context) {
-    return Suppliers.memoize(
-        () -> {
-          // we can't load plugins from the processorpath until the filemanager has been
-          // initialized, so do it lazily
-          ErrorProneTimings timings = ErrorProneTimings.instance(context);
-          try (AutoCloseable unused = timings.initializationTimeSpan()) {
-            return ErrorProneScannerTransformer.create(
-                ErrorPronePlugins.loadPlugins(scannerSupplier, errorProneOptions, context)
-                    .applyOverrides(errorProneOptions)
-                    .get());
-          } catch (InvalidCommandLineOptionException e) {
-            throw new PropagatedException(e);
-          } catch (Exception e) {
-            // for the timing span, should be impossible
-            throw new AssertionError(e);
-          }
-        });
+    return Suppliers.memoize(() -> {
+      // we can't load plugins from the processorpath until the filemanager has been
+      // initialized, so do it lazily
+      ErrorProneTimings timings = ErrorProneTimings.instance(context);
+      try (AutoCloseable unused = timings.initializationTimeSpan()) {
+        return ErrorProneScannerTransformer.create(
+            ErrorPronePlugins.loadPlugins(scannerSupplier, errorProneOptions, context)
+                .applyOverrides(errorProneOptions)
+                .get());
+      } catch (InvalidCommandLineOptionException e) {
+        throw new PropagatedException(e);
+      } catch (Exception e) {
+        // for the timing span, should be impossible
+        throw new AssertionError(e);
+      }
+    });
   }
 
   static ErrorProneAnalyzer createWithCustomDescriptionListener(
@@ -200,7 +192,7 @@ public final class ErrorProneAnalyzer implements TaskListener {
 
   private int errorProneErrors = 0;
 
-  /** Prints how long each check ran, slowest first. */
+  /// Prints how long each check ran, slowest first.
   private void printTimings() {
     ErrorProneTimings timings = ErrorProneTimings.instance(context);
     ImmutableMap<String, Duration> checkDurations = timings.timings();
@@ -217,14 +209,13 @@ public final class ErrorProneAnalyzer implements TaskListener {
         timings.initializationTime().toMillis());
     checkDurations.entrySet().stream()
         .sorted(comparing((Map.Entry<String, Duration> e) -> e.getValue()).reversed())
-        .forEach(
-            e ->
-                out.printf(
-                    Locale.ROOT,
-                    "  %8d ms  %5.1f%%  %s%n",
-                    e.getValue().toMillis(),
-                    total.isZero() ? 0.0 : 100.0 * e.getValue().toNanos() / total.toNanos(),
-                    e.getKey()));
+        .forEach(e ->
+            out.printf(
+                Locale.ROOT,
+                "  %8d ms  %5.1f%%  %s%n",
+                e.getValue().toMillis(),
+                total.isZero() ? 0.0 : 100.0 * e.getValue().toNanos() / total.toNanos(),
+                e.getKey()));
     out.flush();
   }
 
@@ -281,7 +272,11 @@ public final class ErrorProneAnalyzer implements TaskListener {
     } catch (LinkageError e) {
       // similar to ErrorProneError
       String version = ErrorProneVersion.loadVersionFromPom().or("unknown version");
-      log.error("error.prone.crash", getStackTraceAsString(e), version, "(see stack trace)");
+      log.error(
+          ErrorProneError.crashKey(context),
+          getStackTraceAsString(e),
+          version,
+          "(see stack trace)");
       throw e;
     } catch (CompletionFailure e) {
       // A CompletionFailure can be triggered when error-prone tries to complete a symbol
@@ -297,14 +292,14 @@ public final class ErrorProneAnalyzer implements TaskListener {
     }
   }
 
-  /** Returns true if the given source file should be excluded from analysis. */
+  /// Returns true if the given source file should be excluded from analysis.
   private boolean shouldExcludeSourceFile(CompilationUnitTree tree) {
     Pattern excludedPattern = errorProneOptions.getExcludedPattern();
     return excludedPattern != null
         && excludedPattern.matcher(ASTHelpers.getFileName(tree)).matches();
   }
 
-  /** Returns true if all declarations inside the given compilation unit have been visited. */
+  /// Returns true if all declarations inside the given compilation unit have been visited.
   private boolean finishedCompilation(CompilationUnitTree tree) {
     OUTER:
     for (Tree decl : tree.getTypeDecls()) {

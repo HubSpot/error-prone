@@ -23,8 +23,10 @@ import static com.google.errorprone.fixes.SuggestedFix.mergeFixes;
 import static com.google.errorprone.matchers.Description.NO_MATCH;
 import static com.google.errorprone.util.ASTHelpers.getSymbol;
 import static com.google.errorprone.util.ASTHelpers.getType;
+import static com.google.errorprone.util.ASTHelpers.isSameType;
 import static com.google.errorprone.util.SourceVersion.supportsPatternMatchingInstanceof;
 import static com.google.errorprone.util.TargetType.targetType;
+import static com.sun.tools.javac.code.BoundKind.UNBOUND;
 import static java.util.Collections.nCopies;
 import static java.util.stream.Collectors.joining;
 
@@ -64,6 +66,7 @@ import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.TreeScanner;
 import com.sun.tools.javac.code.Symbol.VarSymbol;
 import com.sun.tools.javac.code.Type;
+import com.sun.tools.javac.code.Type.WildcardType;
 import com.sun.tools.javac.code.TypeTag;
 import java.util.HashSet;
 import java.util.List;
@@ -73,7 +76,7 @@ import javax.inject.Inject;
 import javax.lang.model.SourceVersion;
 import org.jspecify.annotations.Nullable;
 
-/** A BugPattern; see the summary. */
+/// A BugPattern; see the summary.
 @BugPattern(
     severity = WARNING,
     summary = "This code can be simplified to use a pattern-matching instanceof.")
@@ -112,9 +115,9 @@ public final class PatternMatchingInstanceof extends BugChecker implements Insta
     if (constant == null) {
       return NO_MATCH;
     }
-    Type targetType = getType(instanceOfTree.getType());
+    Type instanceOfType = getType(instanceOfTree.getType());
 
-    var allCasts = findAllCasts(constant, impliedStatements, targetType, state);
+    var allCasts = findAllCasts(constant, impliedStatements, instanceOfType, state);
     if (allCasts.isEmpty()) {
       return NO_MATCH;
     }
@@ -127,13 +130,20 @@ public final class PatternMatchingInstanceof extends BugChecker implements Insta
               .collect(mergeFixes()));
     }
     int typeArgCount = getType(instanceOfTree.getType()).tsym.getTypeParameters().size();
-    // If the target type is generic, pattern matching instanceof only supports unbounded wildcards
-    // (e.g. Foo<?>). If any cast uses specific type arguments (e.g. Foo<String>), we cannot safely
-    // refactor to a pattern variable without losing type specificity or causing unchecked warnings.
+    // If the type named in a cast expression is a raw type, then the replacement we propose for
+    // that cast—The replacement is, as usual, a usage of the new pattern variable—will have a
+    // different type: Because Java doesn't allow raw types in pattern variables, we have to propose
+    // a variable type of `Foo<?>` instead of raw `Foo`. Such a change could fail to compile if the
+    // _target type_ for the expression is something like `Foo<String>`: While Java allows a raw
+    // `Foo` to serve as a `Foo<String>` (via unchecked conversion), it does not allow a `Foo<?>` to
+    // do the same. Thus, if we encounter that case, we avoid suggesting a change at all.
     if (typeArgCount != 0
         && allCasts.stream()
+            .filter(c -> getType(c.getLeaf()).isRaw())
             .flatMap(c -> Stream.ofNullable(targetType(state.withPath(c))))
-            .anyMatch(t -> !t.type().isRaw())) {
+            .anyMatch(t ->
+                !t.type().getTypeArguments().stream()
+                    .allMatch(PatternMatchingInstanceof::isUnboundedWildcard))) {
       return NO_MATCH;
     }
 
@@ -177,7 +187,7 @@ public final class PatternMatchingInstanceof extends BugChecker implements Insta
         fix.delete(variableToDelete);
       }
       if (name == null) {
-        name = generateVariableName(targetType, state, impliedStatements);
+        name = generateVariableName(instanceOfType, state, impliedStatements);
       }
       // For generic types without type arguments in the instanceof check, add unbounded wildcards
       // e.g. `instanceof List` -> `instanceof List<?> list` per Java pattern matching rules.
@@ -209,11 +219,11 @@ public final class PatternMatchingInstanceof extends BugChecker implements Insta
     if (!(parent instanceof VariableTree variableTree)) {
       return null;
     }
-    // Check that the type is exactly the same (not a subtypes), since refactoring cases where the
-    // instanceof type is a supertype of the cast type could affect overload resolution.
-    if (!state
-        .getTypes()
-        .isSameType(getType(instanceOfTree.getType()), getType(variableTree.getType()))) {
+    // Check that the type is the same (or the unbounded-wildcard parameterization of a raw
+    // instanceof type), not a subtype, since refactoring cases where the instanceof type is a
+    // supertype of the cast type could affect overload resolution.
+    if (!isSameOrWildcardParameterized(
+        getType(variableTree.getType()), getType(instanceOfTree.getType()), state)) {
       return null;
     }
     return variableTree;
@@ -234,11 +244,9 @@ public final class PatternMatchingInstanceof extends BugChecker implements Insta
     return variableNamer.avoidShadowing(baseName);
   }
 
-  /**
-   * Finds trees which are implied by the {@code instanceOfTree}. That is, trees representing code
-   * that can only be reached if the {@code instanceOfTree} expression is true, and where we could
-   * consider introducing a pattern variable like {@code foo instanceof Bar bar}.
-   */
+  /// Finds trees which are implied by the `instanceOfTree`. That is, trees representing code that
+  /// can only be reached if the `instanceOfTree` expression is true, and where we could consider
+  /// introducing a pattern variable like `foo instanceof Bar bar`.
   private static ImmutableList<Tree> findImpliedStatements(
       InstanceOfTree tree, VisitorState state) {
     // We are going to work from the InstanceOfTree to the root of the AST. As we go, `last` is the
@@ -348,11 +356,9 @@ public final class PatternMatchingInstanceof extends BugChecker implements Insta
     return impliedStatements.build();
   }
 
-  /**
-   * Finds all casts of {@code symbol} which are cast to {@code targetType} within {@code trees}.
-   */
+  /// Finds all casts of `symbol` which are cast to `instanceOfType` within `trees`.
   private ImmutableSet<TreePath> findAllCasts(
-      ConstantExpression symbol, Iterable<Tree> trees, Type targetType, VisitorState state) {
+      ConstantExpression symbol, Iterable<Tree> trees, Type instanceOfType, VisitorState state) {
     var usages = ImmutableSet.<TreePath>builder();
     var scanner =
         new TreePathScanner<Void, Void>() {
@@ -361,7 +367,7 @@ public final class PatternMatchingInstanceof extends BugChecker implements Insta
             var castee = constantExpressions.constantExpression(node.getExpression(), state);
             if (castee.isPresent()
                 && castee.get().equals(symbol)
-                && state.getTypes().isSameType(getType(node.getType()), targetType)) {
+                && isSameOrWildcardParameterized(getType(node.getType()), instanceOfType, state)) {
               usages.add(getUsage(getCurrentPath()));
             }
             return super.visitTypeCast(node, null);
@@ -373,11 +379,32 @@ public final class PatternMatchingInstanceof extends BugChecker implements Insta
     return usages.build();
   }
 
-  /**
-   * Expands the usage path to include enclosing parentheses if replacing the cast expression with a
-   * simple variable name would make those parentheses redundant (e.g. `((Foo) x).bar()` ->
-   * `x.bar()`).
-   */
+  private static boolean isSameOrWildcardParameterized(
+      Type castType, Type instanceOfType, VisitorState state) {
+    if (state.getTypes().isSameType(castType, instanceOfType)) {
+      return true;
+    }
+    if (castType.hasTag(TypeTag.CLASS)
+        && instanceOfType.hasTag(TypeTag.CLASS)
+        && !castType.isCompound()
+        && instanceOfType.isRaw()
+        && isSameType(castType, instanceOfType, state)
+        && state
+            .getTypes()
+            .isSameType(castType.getEnclosingType(), instanceOfType.getEnclosingType())) {
+      return castType.getTypeArguments().stream()
+          .allMatch(PatternMatchingInstanceof::isUnboundedWildcard);
+    }
+    return false;
+  }
+
+  private static boolean isUnboundedWildcard(Type type) {
+    return type instanceof WildcardType wt && wt.kind == UNBOUND;
+  }
+
+  /// Expands the usage path to include enclosing parentheses if replacing the cast expression with
+  /// a simple variable name would make those parentheses redundant (e.g. `((Foo) x).bar()` ->
+  /// `x.bar()`).
   private static TreePath getUsage(TreePath currentPath) {
     TreePath parentPath = currentPath.getParentPath();
     return parentPath.getLeaf() instanceof ParenthesizedTree && !requiresParentheses(parentPath)
@@ -401,13 +428,11 @@ public final class PatternMatchingInstanceof extends BugChecker implements Insta
     };
   }
 
-  /**
-   * Returns true if the given variable is reassigned anywhere in the given trees.
-   *
-   * <p>Pattern variables are implicitly final in Java, so a local variable cannot be replaced with
-   * a pattern variable if it is ever mutated (assigned, compound-assigned, or
-   * incremented/decremented).
-   */
+  /// Returns true if the given variable is reassigned anywhere in the given trees.
+  ///
+  /// Pattern variables are implicitly final in Java, so a local variable cannot be replaced with a
+  /// pattern variable if it is ever mutated (assigned, compound-assigned, or
+  /// incremented/decremented).
   private static boolean isReassigned(VariableTree variableTree, List<Tree> trees) {
     VarSymbol varSymbol = getSymbol(variableTree);
 
@@ -456,10 +481,8 @@ public final class PatternMatchingInstanceof extends BugChecker implements Insta
     return scanner.reassigned;
   }
 
-  /**
-   * Returns true if a variable with the given name is declared in the given trees, excluding the
-   * {@code excludedVariable}.
-   */
+  /// Returns true if a variable with the given name is declared in the given trees, excluding the
+  /// `excludedVariable`.
   private static boolean isNameDeclared(
       String name, Iterable<Tree> trees, @Nullable VariableTree excludedVariable) {
     var scanner =

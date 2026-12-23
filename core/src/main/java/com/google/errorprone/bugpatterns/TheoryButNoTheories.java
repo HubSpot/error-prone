@@ -43,7 +43,7 @@ import com.sun.source.tree.Tree;
 import com.sun.tools.javac.util.Name;
 import java.util.stream.Stream;
 
-/** Flags uses of {@code @Theory} (and others) in non-{@code Theories}-run tests. */
+/// Flags uses of `@Theory` (and others) in non-`Theories`-run tests.
 @BugPattern(
     summary =
         "This test has members annotated with @Theory, @DataPoint, or @DataPoints but is using the"
@@ -53,14 +53,13 @@ public final class TheoryButNoTheories extends BugChecker implements ClassTreeMa
   private static final String THEORIES = "org.junit.experimental.theories.Theories";
 
   private static final Supplier<ImmutableSet<Name>> TYPES =
-      VisitorState.memoize(
-          s ->
-              Stream.of(
-                      "org.junit.experimental.theories.Theory",
-                      "org.junit.experimental.theories.DataPoint",
-                      "org.junit.experimental.theories.DataPoints")
-                  .map(s::getName)
-                  .collect(toImmutableSet()));
+      VisitorState.memoize(s ->
+          Stream.of(
+                  "org.junit.experimental.theories.Theory",
+                  "org.junit.experimental.theories.DataPoint",
+                  "org.junit.experimental.theories.DataPoints")
+              .map(s::getName)
+              .collect(toImmutableSet()));
 
   private static final MultiMatcher<Tree, AnnotationTree> USING_THEORIES_RUNNER =
       annotations(

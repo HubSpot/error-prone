@@ -31,7 +31,7 @@ import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.EmptyStatementTree;
 import com.sun.source.tree.Tree;
 
-/** A {@link BugChecker}; see the associated {@link BugPattern} annotation for details. */
+/// A [BugChecker]; see the associated [BugPattern] annotation for details.
 @BugPattern(summary = "Empty top-level type declarations should be omitted", severity = WARNING)
 public final class EmptyTopLevelDeclaration extends BugChecker
     implements CompilationUnitTreeMatcher {
@@ -46,16 +46,15 @@ public final class EmptyTopLevelDeclaration extends BugChecker
       return NO_MATCH;
     }
     SuggestedFix.Builder fixBuilder = SuggestedFix.builder();
-    toDelete.forEach(
-        x -> {
-          int start = getStartPosition(x);
-          int end = state.getEndPosition(x);
-          if (end <= start) {
-            // work around https://bugs.openjdk.org/browse/JDK-8324736
-            end = start + 1;
-          }
-          fixBuilder.replace(start, end, "");
-        });
+    toDelete.forEach(x -> {
+      int start = getStartPosition(x);
+      int end = state.getEndPosition(x);
+      if (end <= start) {
+        // work around https://bugs.openjdk.org/browse/JDK-8324736
+        end = start + 1;
+      }
+      fixBuilder.replace(start, end, "");
+    });
     return describeMatch(toDelete.getFirst(), fixBuilder.build());
   }
 }

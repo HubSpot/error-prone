@@ -23,9 +23,16 @@ import static com.google.errorprone.BugPattern.SeverityLevel.WARNING;
 import static com.google.errorprone.fixes.SuggestedFix.mergeFixes;
 import static com.google.errorprone.matchers.ChildMultiMatcher.MatchType.AT_LEAST_ONE;
 import static com.google.errorprone.matchers.Description.NO_MATCH;
+import static com.google.errorprone.matchers.InjectMatchers.ASSISTED_ANNOTATION;
 import static com.google.errorprone.matchers.InjectMatchers.ASSISTED_INJECT_ANNOTATION;
+import static com.google.errorprone.matchers.InjectMatchers.DAGGER_COMPONENT_BUILDER_ANNOTATION;
 import static com.google.errorprone.matchers.InjectMatchers.DAGGER_PRODUCES_ANNOTATION;
+import static com.google.errorprone.matchers.InjectMatchers.DAGGER_PRODUCTION_COMPONENT_BUILDER_ANNOTATION;
+import static com.google.errorprone.matchers.InjectMatchers.DAGGER_PRODUCTION_SUBCOMPONENT_BUILDER_ANNOTATION;
 import static com.google.errorprone.matchers.InjectMatchers.DAGGER_PROVIDES_ANNOTATION;
+import static com.google.errorprone.matchers.InjectMatchers.DAGGER_SUBCOMPONENT_BUILDER_ANNOTATION;
+import static com.google.errorprone.matchers.InjectMatchers.GUICE_BINDING_ANNOTATION;
+import static com.google.errorprone.matchers.InjectMatchers.JAVAX_QUALIFIER_ANNOTATION;
 import static com.google.errorprone.matchers.JUnitMatchers.TEST_CASE;
 import static com.google.errorprone.matchers.JUnitMatchers.isJUnit4TestRunnerOfType;
 import static com.google.errorprone.matchers.Matchers.annotations;
@@ -58,7 +65,7 @@ import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.VariableTree;
 import java.util.stream.Stream;
 
-/** A BugPattern; see the summary. */
+/// A BugPattern; see the summary.
 @BugPattern(summary = "A qualifier annotation has no effect here.", severity = WARNING)
 public final class UnnecessaryQualifier extends BugChecker
     implements MethodTreeMatcher, VariableTreeMatcher {
@@ -102,11 +109,9 @@ public final class UnnecessaryQualifier extends BugChecker
       case FIELD -> {
         if (INJECTION_FIELDS.stream().anyMatch(ip -> hasAnnotation(tree, ip, state))
             || tree.getModifiers().getAnnotations().stream()
-                .anyMatch(
-                    anno ->
-                        INJECTION_PREFIXES.stream()
-                            .anyMatch(
-                                p -> getSymbol(anno).getSimpleName().toString().startsWith(p)))) {
+                .anyMatch(anno ->
+                    INJECTION_PREFIXES.stream()
+                        .anyMatch(p -> getSymbol(anno).getSimpleName().toString().startsWith(p)))) {
           return NO_MATCH;
         }
         if (isRecord(symbol)) {
@@ -191,31 +196,29 @@ public final class UnnecessaryQualifier extends BugChecker
   private static ImmutableList<AnnotationTree> getQualifiers(
       ModifiersTree modifiers, VisitorState state) {
     return modifiers.getAnnotations().stream()
-        .filter(
-            anno ->
-                QUALIFIERS.stream().anyMatch(q -> hasAnnotation(getSymbol(anno), q, state))
-                    && !IGNORED_ANNOTATIONS.contains(getSymbol(anno).getQualifiedName().toString()))
+        .filter(anno ->
+            QUALIFIERS.stream().anyMatch(q -> hasAnnotation(getSymbol(anno), q, state))
+                && IGNORED_ANNOTATIONS.stream()
+                    .noneMatch(a -> getSymbol(anno).equals(a.symbol(state))))
         .collect(toImmutableList());
   }
 
-  private static final ImmutableSet<String> QUALIFIERS =
-      ImmutableSet.of("com.google.inject.BindingAnnotation", "javax.inject.Qualifier");
+  private static final ImmutableSet<ClassName> QUALIFIERS =
+      ImmutableSet.of(GUICE_BINDING_ANNOTATION, JAVAX_QUALIFIER_ANNOTATION);
 
   private static final ImmutableSet<ClassName> SUPERTYPES_DENOTING_INJECTION_POINTS =
       ImmutableSet.of(ClassName.of("com.google.apps.framework.producers.GraphWrapper"));
 
-  /**
-   * Method annotations denoting that the method provides bindings, so qualifiers on the return type
-   * are OK.
-   */
-  private static final ImmutableSet<String> PROVIDER_METHODS =
+  /// Method annotations denoting that the method provides bindings, so qualifiers on the return
+  /// type are OK.
+  private static final ImmutableSet<ClassName> PROVIDER_METHODS =
       ImmutableSet.of(
           // keep-sorted start
-          "com.google.inject.throwingproviders.CheckedProvides",
-          "dagger.Binds",
-          "dagger.BindsInstance",
-          "dagger.BindsOptionalOf",
-          "dagger.multibindings.Multibinds",
+          ClassName.of("com.google.inject.throwingproviders.CheckedProvides"),
+          ClassName.of("dagger.Binds"),
+          ClassName.of("dagger.BindsInstance"),
+          ClassName.of("dagger.BindsOptionalOf"),
+          ClassName.of("dagger.multibindings.Multibinds"),
           DAGGER_PRODUCES_ANNOTATION,
           DAGGER_PROVIDES_ANNOTATION
           // keep-sorted end
@@ -223,57 +226,51 @@ public final class UnnecessaryQualifier extends BugChecker
 
   private static final String PROVIDES_PREFIX = "Provides";
 
-  /** Annotations for methods which have parameters injected into them. */
-  private static final ImmutableSet<String> INJECTION_METHODS =
+  /// Annotations for methods which have parameters injected into them.
+  private static final ImmutableSet<ClassName> INJECTION_METHODS =
       concat(
-              InjectMatchers.INJECT_ANNOTATIONS.stream(),
+              concat(InjectMatchers.INJECT_ANNOTATIONS.stream()).map(ClassName::of),
               Stream.of(
                   // keep-sorted start
-                  "com.google.common.inject.components.OtherRequiredBindings",
-                  "dagger.assisted.AssistedInject",
                   ASSISTED_INJECT_ANNOTATION,
-                  AUTO_FACTORY_ANNOTATION
+                  AUTO_FACTORY_ANNOTATION,
+                  ClassName.of("com.google.common.inject.components.OtherRequiredBindings"),
+                  ClassName.of("dagger.assisted.AssistedInject")
                   // keep-sorted end
                   ),
               PROVIDER_METHODS.stream())
           .collect(toImmutableSet());
 
-  /** Annotations for fields which can have qualifiers. */
-  private static final ImmutableSet<String> INJECTION_FIELDS =
-      ImmutableSet.of(
-          // keep-sorted start
-          // FlagSpec is obviously not an injecty annotation, but it's commonly used with
-          // FlagBinder, at which point qualifiers on the field are relevant.
-          // keep-sorted end
-          );
+  /// Annotations for fields which can have qualifiers.
+  private static final ImmutableSet<ClassName> INJECTION_FIELDS = ImmutableSet.of();
 
-  /** Prefixes for annotations on variables which can have qualifiers. */
+  /// Prefixes for annotations on variables which can have qualifiers.
   private static final ImmutableSet<String> INJECTION_PREFIXES = ImmutableSet.of("Bind", "Inject");
 
-  private static final ImmutableSet<String> CLASS_ANNOTATIONS_EXEMPTING_METHODS =
+  private static final ImmutableSet<ClassName> CLASS_ANNOTATIONS_EXEMPTING_METHODS =
       ImmutableSet.of(
           // keep-sorted start
-          "dagger.Component",
-          "dagger.Component.Builder",
-          "dagger.Component.Factory",
-          "dagger.Subcomponent",
-          "dagger.Subcomponent.Builder",
-          "dagger.Subcomponent.Factory",
-          "dagger.hilt.EntryPoint",
-          "dagger.producers.ProductionComponent",
-          "dagger.producers.ProductionComponent.Builder",
-          "dagger.producers.ProductionComponent.Factory",
-          "dagger.producers.ProductionSubcomponent",
-          "dagger.producers.ProductionSubcomponent.Builder",
-          "dagger.producers.ProductionSubcomponent.Factory",
-          AUTO_FACTORY_ANNOTATION
+          AUTO_FACTORY_ANNOTATION,
+          ClassName.of("dagger.Component"),
+          ClassName.of("dagger.Component.Factory"),
+          ClassName.of("dagger.Subcomponent"),
+          ClassName.of("dagger.Subcomponent.Factory"),
+          ClassName.of("dagger.hilt.EntryPoint"),
+          ClassName.of("dagger.producers.ProductionComponent"),
+          ClassName.of("dagger.producers.ProductionComponent.Factory"),
+          ClassName.of("dagger.producers.ProductionSubcomponent"),
+          ClassName.of("dagger.producers.ProductionSubcomponent.Factory"),
+          DAGGER_COMPONENT_BUILDER_ANNOTATION,
+          DAGGER_PRODUCTION_COMPONENT_BUILDER_ANNOTATION,
+          DAGGER_PRODUCTION_SUBCOMPONENT_BUILDER_ANNOTATION,
+          DAGGER_SUBCOMPONENT_BUILDER_ANNOTATION
           // keep-sorted end
           );
 
-  private static final ImmutableSet<String> IGNORED_ANNOTATIONS =
+  private static final ImmutableSet<ClassName> IGNORED_ANNOTATIONS =
       ImmutableSet.of(
           // keep-sorted start
-          "com.google.inject.assistedinject.Assisted"
+          ASSISTED_ANNOTATION
           // keep-sorted end
           );
 }

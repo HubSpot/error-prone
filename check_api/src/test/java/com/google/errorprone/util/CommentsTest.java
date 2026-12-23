@@ -36,14 +36,12 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/** Test code for {@code Comments} */
+/// Test code for `Comments`
 @RunWith(JUnit4.class)
 public class CommentsTest {
 
-  /**
-   * A {@link BugChecker} that calls computeEndPosition for each invocation and prints the final
-   * line of source ending at that position
-   */
+  /// A [BugChecker] that calls computeEndPosition for each invocation and prints the final line of
+  /// source ending at that position
   @BugPattern(
       severity = SeverityLevel.ERROR,
       summary = "Calls computeEndPosition and prints results")
@@ -122,7 +120,7 @@ public class CommentsTest {
         .doTest();
   }
 
-  /** A {@link BugChecker} that prints the contents of comments around arguments */
+  /// A [BugChecker] that prints the contents of comments around arguments
   @BugPattern(
       severity = SeverityLevel.ERROR,
       summary =
@@ -151,13 +149,12 @@ public class CommentsTest {
     @SuppressWarnings("TreeToString") // explicitly want to strip comments in tree.
     private static String commentsToString(ImmutableList<Commented> comments) {
       return comments.stream()
-          .map(
-              c ->
-                  Stream.of(
-                          String.valueOf(getTextFromCommentList(c.beforeComments())),
-                          String.valueOf(c.tree()),
-                          String.valueOf(getTextFromCommentList(c.afterComments())))
-                      .collect(Collectors.joining(" ")))
+          .map(c ->
+              Stream.of(
+                      String.valueOf(getTextFromCommentList(c.beforeComments())),
+                      String.valueOf(c.tree()),
+                      String.valueOf(getTextFromCommentList(c.afterComments())))
+                  .collect(Collectors.joining(" ")))
           .collect(toImmutableList())
           .toString();
     }
@@ -530,7 +527,7 @@ public class CommentsTest {
         .doTest();
   }
 
-  /** A {@link BugChecker} that prints the source code at comment positions */
+  /// A [BugChecker] that prints the source code at comment positions
   @BugPattern(
       severity = SeverityLevel.ERROR,
       summary =
@@ -558,13 +555,12 @@ public class CommentsTest {
 
     private static String commentsToString(ImmutableList<Commented> comments, VisitorState state) {
       return comments.stream()
-          .map(
-              c ->
-                  Stream.of(
-                          String.valueOf(getSourceAtComment(c.beforeComments(), state)),
-                          state.getSourceForNode(c.tree()),
-                          String.valueOf(getSourceAtComment(c.afterComments(), state)))
-                      .collect(Collectors.joining(" ")))
+          .map(c ->
+              Stream.of(
+                      String.valueOf(getSourceAtComment(c.beforeComments(), state)),
+                      state.getSourceForNode(c.tree()),
+                      String.valueOf(getSourceAtComment(c.afterComments(), state)))
+                  .collect(Collectors.joining(" ")))
           .collect(toImmutableList())
           .toString();
     }
@@ -572,12 +568,11 @@ public class CommentsTest {
     private static ImmutableList<String> getSourceAtComment(
         ImmutableList<ErrorProneComment> comments, VisitorState state) {
       return comments.stream()
-          .map(
-              c ->
-                  state
-                      .getSourceCode()
-                      .subSequence(c.getSourcePos(0), c.getSourcePos(0) + c.getText().length())
-                      .toString())
+          .map(c ->
+              state
+                  .getSourceCode()
+                  .subSequence(c.getSourcePos(0), c.getSourcePos(0) + c.getText().length())
+                  .toString())
           .collect(toImmutableList());
     }
   }
